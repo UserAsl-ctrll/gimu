@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
-import '../sim/battle.dart';
+import '../sim/combat.dart';
 import '../sim/units.dart';
 import '../sim/v2.dart';
 
@@ -35,7 +35,7 @@ class Fx {
 
   /// Humo de los misiles; sigue en el aire un rato después de que caigan.
   final Map<Object, Trail> trails = {};
-  static const wakeLife = 34.0, trailLife = 3.6;
+  static const wakeLife = 40.0, trailLife = 5.0;
 
   /// Tiempo del combate que han vivido los efectos.
   double now = 0;
@@ -43,9 +43,8 @@ class Fx {
   /// Sacudida de la cámara tras un impacto cercano (0..1).
   double shake = 0;
 
-  /// Barcos hundiéndose y segundos que llevan bajo el agua.
-  final Map<Ship, double> sinking = {};
-  static const sinkTime = 14.0;
+  /// Segundos que tarda un barco en irse al fondo.
+  static const sinkTime = 45.0;
   final _r = math.Random();
   double _t = 0;
 
@@ -59,7 +58,7 @@ class Fx {
 
   double _j(double a) => (_r.nextDouble() - 0.5) * 2 * a;
 
-  void onEvent(BattleEvent e) {
+  void onEvent(SeaEvent e) {
     final p = e.pos, s = e.size;
     if (e.kind == EventKind.explosion || e.kind == EventKind.sunk) shake = math.min(1, shake + 0.35 * s);
     switch (e.kind) {
@@ -90,12 +89,11 @@ class Fx {
       case EventKind.muzzle:
         _add(Particle(p.x, p.y, 0, 0, 0.12, 12, 18, _hot, glow: true));
         _add(Particle(p.x, p.y, _j(8), _j(8), 0.9, 5, 16, _grey));
-      case EventKind.log || EventKind.alert:
-        break;
     }
   }
 
-  void update(Battle b, double dt) {
+  /// [near] dice qué trozo del mundo merece efectos: el que se ve.
+  void update(Combat b, double dt, bool Function(V2) near) {
     if (dt <= 0) return;
     _t += dt;
     now += dt;
@@ -120,15 +118,18 @@ class Fx {
     trails.removeWhere((_, t) => (t..fade(now, trailLife)).points.isEmpty);
     if (_t < 0.1) return;
     _t -= 0.1;
+    for (final (s, since) in b.wrecks) {
+      final t = b.time - since;
+      wakes[s]?.fade(now, wakeLife);
+      if (t > sinkTime * 0.8 || !near(s.pos)) continue;
+      final at = s.pos + V2.polar(s.heading, _j(s.cls.length * 0.4));
+      _add(Particle(at.x, at.y, _j(6) + 6, _j(6), 3, 6, 34, t < 20 ? _black : const Color(0xFFDDEBF0)));
+      if (t < 20) _add(Particle(at.x, at.y, 0, 0, 0.45, 6, 20, _fire, glow: true));
+    }
+    wakes.removeWhere((s, w) => w.points.isEmpty && !s.alive);
     for (final s in b.ships) {
-      if (s.hull <= 0) {
-        final t = sinking[s] = (sinking[s] ?? 0) + 0.1;
-        wakes[s]?.fade(now, wakeLife);
-        if (t < sinkTime * 0.8) {
-          final at = s.pos + V2.polar(s.heading, _j(s.cls.length * 0.4));
-          _add(Particle(at.x, at.y, _j(6) + 6, _j(6), 3, 6, 34, t < 6 ? _black : const Color(0xFFDDEBF0)));
-          if (t < 6) _add(Particle(at.x, at.y, 0, 0, 0.45, 6, 20, _fire, glow: true));
-        }
+      if (!near(s.pos)) {
+        wakes.remove(s);
         continue;
       }
       if (s.fire > 0.05) {
@@ -140,10 +141,10 @@ class Fx {
       }
       wakes.putIfAbsent(s, Trail.new)
         ..fade(now, wakeLife)
-        ..add(s.pos - V2.polar(s.heading, s.cls.length * 0.4), now, 9, (s.speed / 28).clamp(0, 1));
+        ..add(s.pos - V2.polar(s.heading, s.cls.length * 0.4), now, 14, (s.speed / 14).clamp(0, 1));
     }
     for (final s in b.sites) {
-      if (!s.alive && _r.nextDouble() < 0.7) {
+      if (!s.alive && near(s.pos) && _r.nextDouble() < 0.7) {
         _add(Particle(s.pos.x + _j(20), s.pos.y + _j(20), 9, -6, 5 + _r.nextDouble() * 4, 10, 60, _black));
         if (_r.nextDouble() < 0.3) _add(Particle(s.pos.x + _j(16), s.pos.y + _j(16), 0, 0, 0.5, 6, 18, _fire, glow: true));
       }

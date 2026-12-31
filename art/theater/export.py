@@ -17,7 +17,7 @@ from geo import ROOT, Pen, merc  # noqa: E402
 from render_map import MARGIN, W, coast, frame  # noqa: E402
 from zones import ZONES  # noqa: E402
 
-CELL = 16  # píxeles del mapa por casilla
+CELL = 8  # píxeles del mapa por casilla
 FIELD, STEP = (9000, 6000), 75  # campo de batalla y su casilla
 
 

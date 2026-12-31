@@ -5,7 +5,7 @@
   "display": "standalone",
   "background_color": "#0D2A39",
   "theme_color": "#0D2A39",
-  "description": "Táctica naval 2D con campaña.",
+  "description": "RPG naval 2D de mundo abierto.",
   "orientation": "any",
   "prefer_related_applications": false,
   "icons": [

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../sim/specs.dart';
 import 'sprites.dart';
+import 'theme.dart';
 import 'vector_art.dart';
 
 /// Imágenes decodificadas para el lienzo táctico.
@@ -63,31 +64,38 @@ class GameImages {
   }
 
   final Map<String, VectorArt> _art = {};
+  final Set<String> _asked = {};
 
-  /// El mismo dibujo que la imagen [path], en vectores, para verlo de cerca. Nulo si no llegó: vale con la imagen.
+  /// Dibujo en vectores de [path], para verlo de cerca. Nulo mientras no llegue: vale con la imagen.
   VectorArt? art(String path) => _art[path];
 
-  /// Es un lujo, no un requisito: si falla, se avisa en la consola y el juego sigue con la imagen.
-  Future<void> loadArt(String path, {ui.Color? background}) async {
-    if (_art[path] != null) return;
+  /// Lo pide si aún no lo tiene. Es un lujo, no un requisito: si falla, se avisa en la consola y el juego sigue.
+  Future<void> loadArt(String path) async {
+    if (!_asked.add(path)) return;
     try {
-      final text = await rootBundle.loadString(path.replaceFirst('.webp', '.vec.json'), cache: false);
-      _art[path] = VectorArt(ByteData.sublistView(base64Decode(jsonDecode(text))), background: background);
+      _art[path] = VectorArt(await _vectors(path));
     } catch (e) {
       debugPrint('Sin detalle de cerca para $path: $e');
     }
   }
 
-  String? _ground;
+  static Future<ByteData> _vectors(String path) async =>
+      ByteData.sublistView(base64Decode(jsonDecode(await rootBundle.loadString(path.replaceFirst('.webp', '.vec.json'), cache: false))));
 
-  /// Terreno del combate: es grande, así que solo hay uno en memoria.
-  Future<void> loadGround(String path) async {
-    if (_ground == path) return;
-    final (next, _) = await (decode(path), loadArt(path)).wait;
-    _map.remove(_ground)?.dispose();
-    _art.remove(_ground)?.dispose();
-    _map[path] = next;
-    _ground = path;
+  /// Vista desde el agua, de la carta solo queda la tierra, con sus curvas de nivel.
+  static const _bands = [Color(0xFF364288), Color(0xFF303B7C), Color(0xFF29336C), Color(0xFF222B5E)];
+
+  /// La carta, de papel para verla de lejos y con la costa en azul, como las ciudades, para verla desde el agua.
+  VectorArt? chart, coast;
+  Future<void> loadMap(String path) async {
+    _map[path] = await decode(path);
+    try {
+      final d = await _vectors(path);
+      chart = VectorArt(d, background: C.navy);
+      coast = VectorArt(d, dye: (_) => const Color(0xFF3D4A94), relief: _bands);
+    } catch (e) {
+      debugPrint('Sin detalle de cerca para la carta: $e');
+    }
   }
 
   static Future<GameImages> load(void Function(double) progress) async {

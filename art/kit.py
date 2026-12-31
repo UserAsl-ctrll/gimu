@@ -90,6 +90,7 @@ def palette(faction):
     p = {
         "auria": dict(hull="#9aa3a9", sup="#aab2b7", deck="#4d545a", bottom="#7c2420", grime="#4a3a30"),
         "vorn": dict(hull="#66726f", sup="#74807c", deck="#6e3b2c", bottom="#2f4a3c", grime="#3b2116"),
+        "civil": dict(hull="#27435c", sup="#d9d6cb", deck="#8a4a36", bottom="#7c2420", grime="#4a2c1c"),
     }[faction]
     g = p["grime"]
     return {

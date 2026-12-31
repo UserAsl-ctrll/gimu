@@ -1,60 +1,51 @@
 # GIMU
 
-Táctica naval 2D con campaña, en Flutter (Android, iOS y web). *Gimu*: el deber que nunca se termina de pagar.
+RPG naval de mundo abierto en 2D, en Flutter (Android, iOS y web). *Gimu*: el deber que nunca se termina de pagar.
 
-Mandas el Grupo Siete: tres barcos y el Estrecho de Ormuz bloqueado. Libera Bandar Abbas antes de que Dubái se quede sin comida.
+Mandas el Grupo Siete en un Estrecho de Ormuz entero y vivo: 380 × 330 km de costa real, con su tráfico, sus convoyes y un enemigo que patrulla, caza, se retira a reparar y contraataca aunque no hagas nada.
 
 ## Cómo se juega
 
-**En el mapa** corre el tiempo:
+- **Un solo mundo.** No hay pantalla de combate, ni capítulos, ni cortes. Si dos fuerzas se encuentran, pelean allí donde están mientras todo lo demás sigue navegando. La cámara solo la mueve quien juega. El reloj, eso sí, afloja solo cuando hay fuego.
+- **Tú decides el qué.** Ir, patrullar, atacar, liberar, escoltar, amarrar, ataque aéreo y una postura (silencio, defensa o caza). El cómo es cosa de los comandantes: buscan con los helicópteros, se ponen a tiro, lanzan para que todo llegue a la vez, se cubren unos a otros de los misiles y rompen el contacto si se quedan sin munición.
+- **Da tiempo a defenderse.** Un misil tarda decenas de segundos en llegar. Hay cazas, defensa de zona, cañones, señuelos y quiebros antes del impacto.
+- **Tripulaciones que crecen.** Cada barco tiene un comandante con nivel y habilidades que eliges, hoja de servicio y averías por sistemas. Con renombre asciendes, y mandas más barcos.
+- **Encargos.** Salen de lo que pasa en el mundo: escoltar grano, cazar, apresar convoyes, rescatar, fotografiar, liberar. Las llamadas de radio esperan un rato; si no contestas, decide el silencio.
+- **Sin final forzado.** Perder la flota trae un relevo y consecuencias. Liberarlo todo no apaga el mundo: Vorn vuelve.
 
-- **Moverse sin que te vean.** Los círculos rojos son lo que vigila Vorn. Cuando dos flotas se encuentran, empieza el combate. Si llegas en silencio y nadie os ha visto, aún puedes pasar de largo.
-- **Alimentar Dubái.** Envía convoyes de grano y protégelos. Es el reloj de la partida.
-- **Cortar suministros.** Una base sin convoyes tiene menos misiles.
-- **Liberar.** Jasab te da puerto en mitad del Estrecho; Larak, sus ojos; Abu Musa cierra la entrada de refuerzos.
+| Gesto | Qué hace |
+|---|---|
+| Arrastrar, pellizcar | Moverse y acercarse, de la carta entera a la cubierta de un barco |
+| Tocar el mar | Ir allí, o patrullar la zona |
+| Arrastrar desde un grupo | Orden directa: mar, enemigo, base o convoy |
+| Tocar un barco, una base o un contacto | Su ficha, sin parar el mundo |
+| Tocar dos veces un grupo de la barra | La cámara lo acompaña |
+| Tocar una flecha del borde | Ir hasta allí |
 
-**En combate** mandas barco a barco sobre la costa real:
-
-- **Mandar, no pulsar.** Una orden de ataque se cumple sola: los barcos se ponen a tiro y disparan juntos. Con fuego libre, la escolta responde a lo que tenga a tiro una vez empezado el combate; con alto el fuego, espera.
-- **Gobernar.** Cada casco vira con su inercia y pierde arrancada al girar. La línea de rumbo es la derrota que hará de verdad.
-- **Saturar.** Cuatro misiles se derriban; ocho hacen daño; dieciséis hunden. Las andanadas conjuntas llegan a la vez.
-- **Aguantar.** Fuego, inundación y averías por zonas. Los daños siguen ahí en el siguiente combate, los tuyos y los suyos.
-
-**Con los dedos:**
-
-| Gesto | En el mapa | En combate |
-|---|---|---|
-| Arrastrar el mapa, pellizcar | Moverse y acercarse | Igual |
-| Arrastrar desde un barco | Poner rumbo, o perseguir a un grupo | Mover, o atacar a ese enemigo |
-| Tocar | Abrir la ficha de una ciudad o un grupo | Ficha rápida; deslizar arriba la abre entera |
-| Tocar una flecha del borde | | Ir hasta ese barco |
-| Tocar dos veces un barco de la barra | | La cámara lo acompaña |
-
-De lejos se ven iconos; de cerca, cada barco y avión con su detalle.
-
-Tus decisiones cambian la guerra y cuál de los seis finales te toca. La geografía es real; los países, las personas y la guerra son ficticios.
+La geografía es real; los países, las personas y la guerra son ficticios. Las distancias están comprimidas (1 km real son 250 m de juego) y el reloj del mundo va cuatro veces más deprisa que el de los barcos; los cascos van a su tamaño.
 
 ## Estructura
 
 | Carpeta | Qué contiene |
 |---|---|
 | `lib/sim/` | Simulación en Dart puro, sin Flutter y determinista. |
-| `lib/sim/helm.dart` | Cómo se mueve un casco. Lo usan el barco y la línea de rumbo. |
-| `lib/campaign/` | La guerra en el mapa (`war.dart`), las bases (`bases.dart`), la partida y el guion (`story.dart`). |
-| `lib/ui/` | Pantallas, mapa, combate, efectos y fichas. |
-| `lib/ui/map_view.dart` | La cámara y los gestos, los mismos para el mapa y el combate. La cámara nunca enseña nada fuera del mapa. |
+| `lib/sim/combat.dart` | La física de todo el mundo a la vez: detección, misiles, defensa, vuelos, daños. |
+| `lib/sim/squad.dart` | Cómo cumple un grupo una orden. Es el mismo cerebro para los dos bandos. |
+| `lib/sim/helm.dart` | Cómo se mueve un casco y cómo guarda su puesto en la formación. |
+| `lib/world/` | El mundo (`world.dart`), las bases, el mando de Vorn (`staff.dart`), los encargos (`quests.dart`) y la radio (`story.dart`). |
+| `lib/ui/` | Una pantalla (`world_screen.dart`), un dibujo (`world_painter.dart`) y las fichas (`sheets.dart`). |
+| `lib/ui/map_view.dart` | La cámara y los gestos. Nunca enseña nada fuera del mapa. |
 | `lib/ui/sprites.dart` | Cómo se separa una nave del agua: sol, sombra, espuma y estela. Nunca con contornos. |
-| `lib/ui/coach.dart` | El tutorial: una lista de pasos que se superan haciéndolos. |
 | `art/` | Barcos, mar, mapa y ciudades como código. Blender genera planta y perfil de cada barco del mismo modelo. |
-| `test/` | Reglas, equilibrio (partidas automáticas) y campaña completa por la interfaz y gestos en pantalla de móvil. |
+| `test/` | Reglas del combate, vida del mundo, gestos y una partida por la interfaz en cuatro tamaños de pantalla. |
 
 ## Comandos
 
 ```bash
 flutter run                               # jugar
 flutter test                              # reglas, equilibrio e interfaz
-flutter run -t tool/demo_war.dart         # mapa a mitad de campaña, para revisar el aspecto
-flutter run -t tool/demo_battle.dart      # combate ya empezado
+flutter run -t tool/demo_world.dart       # un momento concreto del mundo, para revisar el aspecto
+dart run tool/autoplay.dart 1 60 -v       # una partida automática: semilla y horas de reloj
 tool/build_web.sh                         # web autocontenida en build/play
 ```
 
@@ -73,7 +64,7 @@ python art/theater/export.py ormuz DATOS         # mar navegable y objetivos; si
 
 Cada dibujo sale dos veces: una imagen (`.webp`) para verlo de lejos y sus vectores (`.vec.json`) para verlo nítido de cerca.
 
-La misma miniatura es la ciudad del mapa, la foto de su ficha y el terreno del combate.
+La misma miniatura es la ciudad del mapa, de lejos y de cerca, y la foto de su ficha.
 
 Datos: © colaboradores de OpenStreetMap, vía Overture Maps (ODbL), y Mapzen Terrain Tiles. La atribución debe seguir visible en el mapa.
 
@@ -81,7 +72,8 @@ Datos: © colaboradores de OpenStreetMap, vía Overture Maps (ODbL), y Mapzen Te
 
 - **Una zona del mapa:** una entrada en `art/theater/zones.py` y los pasos de arriba.
 - **Un barco:** función en `art/ships.py`, ficha en `lib/sim/specs.dart`.
-- **Una base:** su región en `zones.py`, su ficha en `lib/campaign/bases.dart` y sus órdenes en `story.dart`. Después, `flutter test` dice si se puede ganar y cuánto castiga.
-- **Una decisión:** un capítulo en `story.dart` y su efecto en `Campaign.choose`.
+- **Una base:** su región en `zones.py` y su ficha en `lib/world/bases.dart`. Después, `tool/autoplay.dart` dice si se puede liberar.
+- **Un encargo:** un `QuestKind` y cuándo aparece, en `quests.dart`.
+- **Una llamada:** una entrada en `story.dart` y su efecto en `World.answer`.
 
 Tipografías Barlow y Josefin Sans, licencia OFL (`assets/fonts/`).

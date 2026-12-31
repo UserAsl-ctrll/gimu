@@ -4,8 +4,7 @@ import 'dart:typed_data';
 
 import 'v2.dart';
 
-/// Tierra y mar en casillas. La usan igual el mapa estratégico y el combate:
-/// dónde se navega, qué tapa la costa y cómo rodearla.
+/// Tierra y mar en casillas: dónde se navega, qué tapa la costa y cómo rodearla.
 class Terrain {
   Terrain(this.cols, this.rows, this.cell, this._land) : _shore = Uint8List(cols * rows) {
     for (var y = 0; y < rows; y++) {
@@ -49,13 +48,15 @@ class Terrain {
     }
   }
 
-  factory Terrain.fromJson(Map<String, dynamic> j) {
+  Terrain._(this.cols, this.rows, this.cell, this._land, this._shore);
+
+  factory Terrain.fromJson(Map<String, dynamic> j, [double unit = 1]) {
     final bytes = base64Decode(j['bits']);
     final int cols = j['cols'], rows = j['rows'];
     return Terrain(
       cols,
       rows,
-      (j['cell'] as num).toDouble(),
+      (j['cell'] as num) * unit,
       Uint8List.fromList([for (var i = 0; i < cols * rows; i++) (bytes[i >> 3] >> (7 - (i & 7))) & 1]),
     );
   }
@@ -94,7 +95,7 @@ class Terrain {
     var run = 0;
     for (var i = 0; i <= n; i++) {
       run = _land[_index(a + (b - a) * (i / n))] == 1 ? run + 1 : 0;
-      if (run >= 4) return false;
+      if (run >= 3) return false;
     }
     return true;
   }
@@ -134,14 +135,37 @@ class Terrain {
     return away.length == 0 ? p : p + away * (step / away.length);
   }
 
+  /// La misma costa a la mitad de detalle: los viajes largos se calculan aquí.
+  late final Terrain _rough = () {
+    final c = (cols + 1) ~/ 2, r = (rows + 1) ~/ 2, land = Uint8List(c * r);
+    for (var i = 0; i < _shore.length; i++) {
+      if (_shore[i] == 1) land[(i ~/ cols ~/ 2) * c + (i % cols) ~/ 2] = 1;
+    }
+    return Terrain._(c, r, cell * 2, land, land);
+  }();
+
+  late final _cost = Float64List(cols * rows);
+  late final _prev = Int32List(cols * rows);
+
   /// Ruta por mar de [from] a [to] (A* y después se estira). Vacía si no hay paso.
   List<V2> path(V2 from, V2 to) {
     final a = nearestSea(from), b = nearestSea(to);
     if (navigable(from) && clear(a, b)) return [b];
+    if (cols > 200 && a.dist(b) > cell * 40) {
+      final long = _rough._search(a, b, this, from);
+      if (long.isNotEmpty) return long;
+    }
+    return _search(a, b, this, from);
+  }
+
+  /// Busca en esta cuadrícula y estira el camino con el detalle de [fine].
+  List<V2> _search(V2 from0, V2 to0, Terrain fine, V2 from) {
+    final a = nearestSea(from0), b = nearestSea(to0);
+    if (!identical(this, fine) && (!fine.clear(from0, a) || !fine.clear(b, to0))) return const [];
     final start = _index(a), goal = _index(b);
     final gx = goal % cols, gy = goal ~/ cols;
-    final cost = Float64List(cols * rows)..fillRange(0, cols * rows, double.infinity);
-    final prev = Int32List(cols * rows)..fillRange(0, cols * rows, -1);
+    final cost = _cost..fillRange(0, cols * rows, double.infinity);
+    final prev = _prev..fillRange(0, cols * rows, -1);
     final open = _Heap();
     double h(int i) {
       final dx = (i % cols - gx).abs(), dy = (i ~/ cols - gy).abs();
@@ -164,7 +188,7 @@ class Terrain {
           if (c < cost[n] - 1e-9) {
             cost[n] = c;
             prev[n] = i;
-            open.push(n, c + h(n));
+            open.push(n, c + h(n) * 1.08); // algo de prisa: la ruta sale igual y se mira la mitad de mar
           }
         }
       }
@@ -175,12 +199,22 @@ class Terrain {
       cells.add(_center(i));
     }
     cells.add(a);
-    final pts = cells.reversed.toList(), out = <V2>[if (!navigable(from)) a];
+    if (!identical(this, fine)) {
+      cells
+        ..insert(0, to0)
+        ..add(from0);
+    }
+    final pts = cells.reversed.toList(), out = <V2>[if (!fine.navigable(from)) from0];
     var i = 0;
     while (i < pts.length - 1) {
-      var j = pts.length - 1;
-      while (j > i + 1 && !clear(pts[i], pts[j])) {
-        j--;
+      // Salta cada vez más lejos mientras se vea el agua, y afina al final.
+      var j = i + 1, hop = 1;
+      while (j + hop < pts.length && fine.clear(pts[i], pts[j + hop])) {
+        j += hop;
+        hop *= 2;
+      }
+      for (; hop > 0; hop ~/= 2) {
+        if (j + hop < pts.length && fine.clear(pts[i], pts[j + hop])) j += hop;
       }
       out.add(pts[j]);
       i = j;

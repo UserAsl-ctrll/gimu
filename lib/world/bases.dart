@@ -17,9 +17,6 @@ class BaseDef {
     this.kind,
     this.owner, {
     this.supply = 100,
-    this.guard = const [],
-    this.landing = true,
-    this.sees = 26,
     required this.value,
     required this.history,
     this.freed = '',
@@ -28,13 +25,6 @@ class BaseDef {
   final String id, name, kind;
   final Owner owner;
   final double supply;
-
-  /// Clases de los barcos que nunca dejan la base.
-  final List<String> guard;
-  final bool landing;
-
-  /// Alcance de sus vigías, en km.
-  final double sees;
 
   /// Por qué importa: lo que gana quien la tiene.
   final String value;
@@ -50,7 +40,6 @@ const baseDefs = [
     'Fuyaira',
     'Puerto base',
     Owner.auria,
-    sees: 34,
     value: 'Tu único puerto seguro. Aquí reparas, cargas y das salida a los convoyes de grano.',
     history:
         'Queda fuera del Estrecho, de cara al océano. Cuando se cerró el paso, todos los barcos del Golfo que estaban '
@@ -61,8 +50,7 @@ const baseDefs = [
     'Dubái',
     'Puerto aliado',
     Owner.siege,
-    sees: 30,
-    value: 'Tres millones de personas con comida para pocos días. Cada convoy que llega les da uno más. Si se agotan, la guerra termina.',
+    value: 'Tres millones de personas con comida para pocos días. Cada convoy de grano que llega les da casi uno más. Si se agotan, el Estrecho no te lo perdonará.',
     history:
         'Vorn no la ha atacado: solo ha cerrado la puerta. Las grúas siguen iluminadas toda la noche para que '
         'cualquier barco que entre sepa que lo esperan.',
@@ -73,12 +61,11 @@ const baseDefs = [
     'Base de lanchas',
     Owner.vorn,
     supply: 72,
-    guard: ['corvette'],
     value: 'Un puerto entre fiordos, en pleno Estrecho. Si lo liberas, podrás reparar y cargar sin volver a Fuyaira.',
     history:
         'Los pescadores conocen cada recodo de los fiordos y llevan un mes contando en voz baja las corbetas que '
         'entran y salen. Falta quien les pregunte.',
-    freed: 'Al arriar la bandera de Vorn, los pescadores sacan las barcas y escoltan al Albor hasta el muelle.',
+    freed: 'Al arriar la bandera de Vorn, los pescadores sacan las barcas y escoltan a tus barcos hasta el muelle.',
   ),
   BaseDef(
     'larak',
@@ -86,9 +73,6 @@ const baseDefs = [
     'Isla radar',
     Owner.vorn,
     supply: 78,
-    guard: ['corvette'],
-    landing: false,
-    sees: 72,
     value: 'Su radar ve todo el Estrecho y guía a las patrullas hacia ti y hacia tus convoyes. Si cae, los ojos pasan a ser tuyos.',
     history:
         'Una isla de sal y roca con cuatrocientos vecinos y una antena que gira día y noche. '
@@ -101,7 +85,6 @@ const baseDefs = [
     'Isla de misiles',
     Owner.vorn,
     supply: 66,
-    guard: ['corvette'],
     value: 'Guarda la entrada de poniente. Mientras sea de Vorn, le seguirán llegando barcos de refuerzo.',
     history:
         'Un islote con un solo cerro que ha cambiado de bandera tantas veces que en la escuela guardan una caja '
@@ -114,9 +97,7 @@ const baseDefs = [
     'Cuartel general de Vorn',
     Owner.vorn,
     supply: 92,
-    guard: ['corvette'],
-    sees: 34,
-    value: 'El mando de la ocupación. Si liberas la ciudad, el bloqueo termina.',
+    value: 'El mando de la ocupación. Si liberas la ciudad, el Estrecho se abre.',
     history:
         'El mayor puerto del Estrecho. Vorn lo tomó en una noche y desde entonces nadie enciende las luces del paseo. '
         'Hay doscientas familias refugiadas en los almacenes del muelle.',

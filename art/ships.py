@@ -425,4 +425,52 @@ def corvette(b):
     return L, "vorn"
 
 
-SHIPS = dict(carrier=carrier, destroyer=destroyer, frigate=frigate, cruiser=cruiser, raider=raider, corvette=corvette)
+# ------------------------------------------------------------------- mercantes
+def freighter(b):
+    """Granelero de 168 m: cinco bodegas, cuatro grúas y la casa a popa."""
+    L = 168
+    dk = lambda s: 10.2 + 2.4 * smooth(0.88, 0.95, s) + 1.6 * (1 - smooth(0.02, 0.05, s))
+    b.hull(L, 27, 6.8, dk, rake=0.03, flare=0.18, transom=0.8, fine=2.6, entry=0.78)
+    # bodegas con su brazola y las tapas partidas en dos
+    for i in range(5):
+        x = 35 + i * 23.5
+        b.box(x, x + 17, -9.2, 9.2, 10.2, 12.0, "sup", 0.1, 0.1, 0.1)
+        b.box(x - 0.4, x + 17.4, -9.6, 9.6, 12.0, 12.9, "hull", 0.2, 0.2, 0.2)
+        b.stripe(x + 8.5, -9.4, x + 8.5, 9.4, 0.5, 12.93, "dark")
+        for k in range(1, 6):
+            b.stripe(x + k * 17 / 6, -9.2, x + k * 17 / 6, 9.2, 0.16, 12.93, "dark")
+    for i in range(4):
+        x = 55.2 + i * 23.5
+        b.tube((x, 0, 10), (x, 0, 22), 1.5, "white", 1.3)
+        b.box(x - 1.9, x + 1.9, -2.2, 2.2, 22, 25.5, "white", 0.3, 0.3, 0.3)
+        y = 1.1 if i % 2 else -1.1
+        for o in (-0.7, 0.7):
+            b.tube((x + 1.5, y + o, 24), (x + 20.5, y + o * 0.5, 16.2), 0.28, "yellow", seg=6)
+        for k in range(1, 7):
+            b.tube((x + 1.5 + k * 2.9, y - 0.65, 24 - k * 1.19), (x + 1.5 + k * 2.9, y + 0.65, 24 - k * 1.19), 0.16, "yellow", seg=6)
+    # casa, puente con alerones, chimenea
+    b.box(10, 27, -11.5, 11.5, 11.4, 17.5, "sup", 0.3, 0.3, 0.3, "deck")
+    b.box(12, 26, -9.8, 9.8, 17.5, 23.4, "sup", 0.3, 0.3, 0.3, "deck")
+    b.box(17.5, 25.5, -13.4, 13.4, 23.4, 26.6, "sup", 0.4, 0.3, 0.2, "white")
+    b.windows(17.8, 25.2, -13.2, 13.2, 25.2, 1.2)
+    for z in (13.6, 16.0, 19.4, 21.8):
+        b.windows(13, 26, -11.4 if z < 17 else -9.7, 11.4 if z < 17 else 9.7, z, 0.8, 2.2)
+    b.box(8.5, 14.5, -3.2, 3.2, 17.5, 28, "hull", 0.8, 0.3, 0.4, "black")
+    b.box(9.2, 14.0, -3.25, 3.25, 23.5, 25.6, "orange", 0.5, 0.2, 0.2)
+    b.tube((21, 0, 26.6), (21, 0, 35), 0.35, "white", 0.15)
+    b.radar_bar(21, 0, 31, 4.6, 0.7, 20)
+    b.dome(18.8, 5.5, 26.6, 0.9, "white")
+    b.box(2.5, 8, 5.5, 8.5, 12.0, 14.6, "orange", 0.8, 0.8, 0.5)
+    b.rafts([13, 15, 17], -11.4, 17.4)
+    # maniobra
+    for x in (4, 157):
+        for y in (-3.6, 3.6):
+            b.tube((x, y - 1.2, dk(x / L) + 0.8), (x, y + 1.2, dk(x / L) + 0.8), 0.7, "dark")
+    b.tube((160, 0, dk(0.95)), (160, 0, dk(0.95) + 9), 0.25, "white", 0.12)
+    b.rails(0.01, 0.98, step=3)
+    b.running_gear(6, 0.1, -5.2, 18, 2.8)
+    b.anchor(0.95, 8.4)
+    return L, "civil"
+
+
+SHIPS = dict(freighter=freighter, carrier=carrier, destroyer=destroyer, frigate=frigate, cruiser=cruiser, raider=raider, corvette=corvette)

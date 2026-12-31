@@ -7,10 +7,11 @@ import 'dart:ui';
 /// Lo escribe `Tape` en `art/theater/geo.py`, que documenta el formato. Se reparte en casillas y
 /// solo se preparan las que se ven.
 class VectorArt {
-  VectorArt(this._d, {this.background}) {
+  VectorArt(this._d, {this.background, Color Function(Color)? dye, this.relief}) {
     var at = 2;
     for (var n = _d.getUint16(0, Endian.little); n > 0; n--, at += 4) {
-      _colors.add(Color(_d.getUint32(at, Endian.little)));
+      final c = Color(_d.getUint32(at, Endian.little));
+      _colors.add(dye?.call(c) ?? c);
     }
     while (at < _d.lengthInBytes) {
       at = _index(at);
@@ -21,6 +22,9 @@ class VectorArt {
 
   /// Color de fondo de cada casilla, si el dibujo no es transparente.
   final Color? background;
+
+  /// Tonos de la tierra según se acerca a la orilla, de dentro afuera. Con ellos no se dibuja ningún trazo.
+  final List<Color>? relief;
   final List<Color> _colors = [];
   final Map<int, List<int>> _ops = {};
   final Map<int, Picture> _pictures = {};
@@ -55,11 +59,12 @@ class VectorArt {
 
   Picture _draw(int i, int j, double thin) {
     final rec = PictureRecorder(), box = Rect.fromLTWH(i * _cell, j * _cell, _cell, _cell);
-    final c = Canvas(rec)..clipRect(box, doAntiAlias: false);
+    final c = Canvas(rec)..clipRect(box.inflate(0.5), doAntiAlias: false); // se solapan un pelo: sin costuras
     if (background case final b?) c.drawRect(box, Paint()..color = b);
     for (final op in _ops[j * _row + i] ?? const <int>[]) {
       final kind = _d.getUint8(op);
       final width = _d.getUint16(op + 3, Endian.little) / 8;
+      if (relief != null && kind != 0) continue;
       final paint = Paint()..color = _colors[_d.getUint16(op + 1, Endian.little)];
       var at = op + 6;
       final rings = [
@@ -76,6 +81,21 @@ class VectorArt {
           p.addPolygon(r, true);
         }
         c.drawPath(p, paint);
+        if (relief case final tones?) {
+          // Bandas hacia dentro desde la orilla, como las curvas de nivel de las ciudades.
+          c.save();
+          c.clipPath(p);
+          final band = Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeJoin = StrokeJoin.round;
+          for (final (i, t) in tones.indexed) {
+            band
+              ..color = t
+              ..strokeWidth = const [34.0, 21.0, 11.0, 4.0][i];
+            c.drawPath(p, band);
+          }
+          c.restore();
+        }
         continue;
       }
       paint
