@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gimu/main.dart';
 import 'package:gimu/sim/specs.dart';
 import 'package:gimu/sim/squad.dart';
+import 'package:gimu/ui/hud.dart';
 import 'package:gimu/ui/sheets.dart';
 import 'package:gimu/ui/world_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,7 +21,9 @@ void main() {
 
   // Con la tipografía real; la de pruebas es mucho más ancha.
   setUpAll(() async {
+    WidgetController.hitTestWarningShouldBeFatal = true;
     for (final (family, files) in [
+      ('GimuIcons', ['GimuIcons']),
       ('Barlow', ['Barlow-Regular', 'Barlow-SemiBold']),
       ('BarlowCondensed', ['BarlowCondensed-Medium', 'BarlowCondensed-Bold']),
       ('JosefinSans', ['JosefinSans']),
@@ -42,7 +45,12 @@ void main() {
         ..devicePixelRatio = 1;
       addTearDown(t.view.reset);
 
-      Future<void> beat([int ms = 300]) => t.pump(Duration(milliseconds: ms));
+      // Dos fotogramas: en el primero nacen las animaciones y en el segundo ya han terminado.
+      Future<void> beat([int ms = 300]) async {
+        await t.pump(const Duration(milliseconds: 1));
+        await t.pump(Duration(milliseconds: ms));
+      }
+
       Future<void> tap(Finder f) async {
         expect(f, findsWidgets);
         await t.ensureVisible(f.first);
@@ -65,33 +73,54 @@ void main() {
       WorldScreenState screen() => t.state(find.byType(WorldScreen));
       final s = screen(), w = s.world, q = w.mine.first;
 
-      // La historia se cuenta con el mundo ya andando.
-      final from = q.pos;
-      await tap(find.text('Seguir'));
-      for (var i = 0; i < 20; i++) {
+      // Se aprende jugando: arrastrar el grupo desde su tarjeta hasta el enemigo que ya se ve.
+      expect(find.text('Arrastra tu grupo hasta el enemigo'), findsOneWidget);
+      final prey = w.squads.firstWhere((x) => x.name == 'Corbeta averiada');
+      final target = s.cam.toScreen(prey.pos);
+      expect((Offset.zero & size).contains(target), isTrue, reason: 'el primer enemigo tiene que verse');
+      final g = await t.startGesture(t.getCenter(find.byType(SquadRail)));
+      for (final k in const [0.3, 0.6, 1.0]) {
+        await g.moveTo(Offset.lerp(t.getCenter(find.byType(SquadRail)), target, k)!);
+        await beat(60);
+      }
+      expect(s.pace, lessThan(1), reason: 'mientras se da una orden, el mundo va despacio');
+      await g.up();
+      await beat();
+      expect(q.duty, Duty.attack);
+      expect(q.prey, prey);
+      for (var i = 0; i < 900 && prey.alive; i++) {
         await beat(100);
       }
-      expect(q.pos.dist(from), greaterThan(5));
-      await tap(find.text('Tomar el mando'));
+      expect(prey.alive, isFalse);
+      for (var i = 0; i < 40; i++) {
+        await beat(100);
+      }
+      // Hundirla sube de nivel a alguien, y se elige una de dos.
+      await tap(find.text('Subir de nivel'));
+      final o = w.fleetShips.firstWhere((x) => x.officer!.pending > 0).officer!;
+      await tap(find.text(o.offer.first.label));
+      expect(o.pending, 0);
 
-      // Tocar el mar y mandar.
-      s.cam.look(q.pos, zoom: 0.02);
+      // Tocar el mar es mandar allí; dejar el dedo, quedarse de ronda.
+      s.cam.look(w.map.sea.nearestSea(w.map.lonLat(56.95, 25.7)), zoom: 0.04);
       await beat();
-      final sea = w.map.sea.nearestSea(w.map.lonLat(56.95, 25.7));
-      s.cam.look(sea, zoom: 0.04);
-      await beat();
-      final spot = s.cam.toScreen(sea);
+      final spot = size.center(Offset.zero), sea = s.cam.toWorld(spot);
       await t.tapAt(spot);
       await beat();
-      await tap(find.text('Ir aquí'));
       expect(q.duty, Duty.go);
       expect(q.goal!.dist(sea), lessThan(1500));
+      final hold = await t.startGesture(spot);
+      for (var i = 0; i < 8; i++) {
+        await beat(100);
+      }
+      await hold.up();
+      expect(q.duty, Duty.patrol);
 
       // Encargar una misión.
-      s.open(Panel.quests);
-      await beat();
-      await tap(find.text('Encargarlo'));
-      expect(q.duty, Duty.assault);
+      await tap(find.text('Encargos'));
+      await tap(find.descendant(of: find.byType(Sheet), matching: find.text('Zarpar')));
+      expect(q.duty, isNot(Duty.patrol));
+      expect(w.board.current!.id, w.board.tracked);
       expect(s.desk.shown, isNull);
 
       // Todas las fichas caben.
@@ -128,6 +157,9 @@ void main() {
       await beat();
       s.open(Panel.radio);
       await beat();
+      while (find.text('Seguir').evaluate().isNotEmpty) {
+        await tap(find.text('Seguir'));
+      }
       await tap(find.text(w.call!.choices.first.label));
       expect(w.call, isNull);
       expect(t.takeException(), isNull);

@@ -28,6 +28,13 @@ class Trail {
   }
 }
 
+/// Daño que se ve subir desde donde ha entrado. Los impactos seguidos en el mismo sitio se suman.
+class Pop {
+  Pop(this.on, this.damage, this.born);
+  final Unit on;
+  double damage, born;
+}
+
 /// Efectos visuales: solo miran la simulación, nunca la modifican.
 class Fx {
   final List<Particle> smoke = [], glow = [];
@@ -36,6 +43,43 @@ class Fx {
   /// Humo de los misiles; sigue en el aire un rato después de que caigan.
   final Map<Object, Trail> trails = {};
   static const wakeLife = 40.0, trailLife = 5.0;
+
+  /// Segundos de pantalla: los números y destellos se leen igual vaya como vaya el reloj del mundo.
+  double clock = 0;
+  static const popLife = 0.95, flashLife = 0.12;
+  final List<Pop> pops = [];
+  final Map<Unit, double> flashes = {}, _ghost = {}, _since = {};
+
+  /// Vida que se le veía a [u] hace un momento: la barra baja de golpe y este rastro la alcanza.
+  double ghost(Unit u) => _ghost[u] ?? u.health;
+
+  void tick(double dt, Iterable<Unit> units) {
+    clock += dt;
+    pops.removeWhere((p) => clock - p.born > popLife);
+    flashes.removeWhere((_, t) => clock - t > flashLife);
+    for (final u in units) {
+      final g = _ghost[u] ?? u.health;
+      if (g <= u.health) {
+        _ghost[u] = u.health;
+        _since.remove(u);
+      } else if (clock - (_since[u] ??= clock) > 0.3) {
+        _ghost[u] = math.max(u.health, g - dt * 0.9);
+      }
+    }
+  }
+
+  void _pop(Unit on, double damage) {
+    flashes[on] = clock;
+    if (damage < 1) return;
+    for (final p in pops) {
+      if (p.on == on && clock - p.born < 0.4) {
+        p.damage += damage;
+        return;
+      }
+    }
+    if (pops.length >= 6) pops.removeAt(0);
+    pops.add(Pop(on, damage, clock));
+  }
 
   /// Tiempo del combate que han vivido los efectos.
   double now = 0;
@@ -60,6 +104,7 @@ class Fx {
 
   void onEvent(SeaEvent e) {
     final p = e.pos, s = e.size;
+    if (e.on case final u?) _pop(u, e.damage);
     if (e.kind == EventKind.explosion || e.kind == EventKind.sunk) shake = math.min(1, shake + 0.35 * s);
     switch (e.kind) {
       case EventKind.explosion || EventKind.sunk:

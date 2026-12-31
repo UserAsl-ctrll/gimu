@@ -24,9 +24,14 @@ flutter:
   assets:
     - assets/ships/
     - assets/world/
+    - assets/art/
+    - assets/faces/
     - assets/theater/
     - assets/theater/regions/
   fonts:
+    - family: GimuIcons
+      fonts:
+        - asset: assets/fonts/GimuIcons.ttf
     - family: JosefinSans
       fonts:
         - asset: assets/fonts/JosefinSans.ttf

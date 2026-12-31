@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gimu/sim/specs.dart';
 import 'package:gimu/sim/squad.dart';
 import 'package:gimu/world/bases.dart';
+import 'package:gimu/world/guide.dart';
 import 'package:gimu/world/quests.dart';
 import 'package:gimu/world/world.dart';
 
@@ -48,6 +49,24 @@ void main() {
     expect(at.entries.where((e) => e.key.alive && e.key.pos.dist(e.value) > 1000), isNotEmpty);
     expect(w.board.quests.length, greaterThan(1));
     expect(w.ships.where((s) => s.side == Side.civil), isNotEmpty);
+  });
+
+  test('los primeros minutos: se manda, se hunde, se sube de nivel y la guía se va sola', () {
+    final w = World(map, seed: 11);
+    Guide.begin(w);
+    final q = w.mine.first, prey = w.squads.last;
+    expect(Guide.now(w, q)!.at, prey.pos);
+    w.order(q, Duty.attack, prey: prey);
+    run(w, 240);
+    expect(prey.alive, isFalse);
+    expect(w.feats.map((f) => f.kind), containsAll([FeatKind.sunk, FeatKind.level]));
+    final o = w.fleetShips.firstWhere((s) => s.officer!.pending > 0).officer!;
+    expect(Guide.now(w, q)!.text, contains(o.name.split(' ').last));
+    o.perks.add(o.offer.first);
+    w.board.assign(w.board.quests.first, q);
+    w.flags.add('sabe:reloj');
+    expect(Guide.now(w, q), isNull);
+    expect(w.flags, isNot(contains('guía')));
   });
 
   test('un encargo se asigna y el grupo se pone a ello', () {

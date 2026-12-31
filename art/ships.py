@@ -38,7 +38,7 @@ def carrier(b):
         b.add("hull", m, [(3 * i + j, 3 * i + 3 + j, 3 * i + 4 + j, 3 * i + 1 + j) for i in range(n) for j in (0, 1)])
         b.add("hull", [m[0], m[1], m[2]], [(0, 1, 2)])
     b.add("hull", [u[0], u[1], u[2], w[2], w[1], w[0]], [(0, 1, 2, 3, 4, 5)])
-    b.add("dark", [u[-3], u[-2], u[-1], w[-1], w[-2], w[-3]], [(0, 1, 2, 3, 4, 5)])
+    b.add("hull", [u[-3], u[-2], u[-1], w[-1], w[-2], w[-3]], [(0, 1, 2, 3, 4, 5)])
     q = z + 0.04
     # pista en ángulo
     ax0, ay0, ax1, ay1 = -1, 0.5, 138, 19.5

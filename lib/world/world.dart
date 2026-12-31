@@ -8,6 +8,7 @@ import '../sim/theater.dart';
 import '../sim/units.dart';
 import '../sim/v2.dart';
 import 'bases.dart';
+import 'guide.dart';
 import 'quests.dart';
 import 'staff.dart';
 import 'story.dart';
@@ -41,6 +42,21 @@ class Note {
 
   /// Quién habla, si es una voz.
   final String? who;
+}
+
+enum FeatKind { rank, freed, level, sunk, lost, quest, prize }
+
+/// Lo que se gana, para pintarlo con su icono en vez de contarlo.
+typedef Gains = ({int supplies, int mando, int pueblo});
+
+/// Algo que merece celebrarse o llorarse. La interfaz decide con cuánto ruido.
+class Feat {
+  const Feat(this.kind, this.title, this.text, {this.at, this.ship, this.gains = (supplies: 0, mando: 0, pueblo: 0)});
+  final FeatKind kind;
+  final String title, text;
+  final V2? at;
+  final Ship? ship;
+  final Gains gains;
 }
 
 /// El Estrecho entero, siempre en marcha: tus grupos, los de Vorn, el tráfico, las bases y lo que se te encarga.
@@ -137,6 +153,13 @@ class World extends Combat with Tactics {
     if (notes.length > 80) notes.removeAt(0);
   }
 
+  /// Hazañas que aún no se han enseñado.
+  final List<Feat> feats = [];
+  void feat(Feat f) {
+    feats.add(f);
+    if (feats.length > 12) feats.removeAt(0);
+  }
+
   void credit({double mando = 0, double pueblo = 0, double supplies = 0, double renown = 0}) {
     this
       ..mando = (this.mando + mando).clamp(0, 100)
@@ -144,20 +167,27 @@ class World extends Combat with Tactics {
       ..supplies = math.max(0, this.supplies + supplies);
     final before = rank;
     this.renown += renown;
-    if (rank > before) say(Tone.good, 'Ascendido a $title. El Ministerio te confía hasta $fleetLimit barcos.');
+    if (rank > before) {
+      say(Tone.good, 'Ascendido a $title. El Ministerio te confía hasta $fleetLimit barcos.');
+      feat(Feat(FeatKind.rank, title, 'Ya puedes mandar $fleetLimit barcos'));
+    }
   }
 
-  void _train(Iterable<Ship> who, double xp) {
+  /// Experiencia para los comandantes de [who].
+  void train(Iterable<Ship> who, double xp) {
     for (final s in who) {
       final o = s.officer;
       if (o == null) continue;
       final before = o.level;
       o.xp += xp;
-      if (o.level > before) say(Tone.good, '${o.name}, del ${s.name}, sube a nivel ${o.level}. Elige qué aprende.', at: s.pos);
+      if (o.level > before) {
+        say(Tone.good, '${o.name}, del ${s.name}, sube a nivel ${o.level}. Elige qué aprende.', at: s.pos);
+        feat(Feat(FeatKind.level, o.name, 'Nivel ${o.level}, a bordo del ${s.name}', at: s.pos, ship: s));
+      }
     }
   }
 
-  void reward(Squad? q, double xp) => _train(q?.ships ?? fleetShips, xp);
+  void reward(Squad? q, double xp) => train(q?.ships ?? fleetShips, xp);
 
   // ------------------------------------------------------------------- grupos
 
@@ -381,7 +411,7 @@ class World extends Combat with Tactics {
       say(Tone.bad, 'Han alcanzado al ${s.name}.', at: s.pos);
       return;
     }
-    _train([s], 6);
+    train([s], 6);
     say(Tone.bad, 'Nos han alcanzado. ${sys.label} al ${(s.sys(sys) * 100).round()} %.', at: s.pos, who: s.officer?.name);
   }
 
@@ -392,6 +422,7 @@ class World extends Combat with Tactics {
     if (s.side == Side.auria) {
       if (s.warship) {
         say(Tone.bad, 'El ${s.name} se hunde. ${s.cls.crew ~/ 2} supervivientes en el agua.', at: s.pos);
+        feat(Feat(FeatKind.lost, 'Hemos perdido el ${s.name}', '${s.cls.crew ~/ 2} supervivientes en el agua', at: s.pos, ship: s));
         credit(mando: -6);
         if (fleetShips.isEmpty) later(1, _relief);
       } else {
@@ -403,9 +434,12 @@ class World extends Combat with Tactics {
         final who = by?.squad ?? _closest(s.pos);
         say(Tone.good, '${s.name} hundido.', at: s.pos, who: who?.lead?.officer?.name);
         if (by?.side == Side.auria) by!.log.add('Hundió ${s.name} (${s.cls.type.toLowerCase()}).');
-        credit(mando: 2, renown: s.cls.hull / 4, supplies: s.warship ? 10 : 0);
-        _train(by == null ? const [] : [by], 45);
+        final loot = s.warship ? 10 : 0;
+        feat(Feat(FeatKind.sunk, '${s.name} hundido', s.cls.type, at: s.pos, ship: s, gains: (supplies: loot, mando: 2, pueblo: 0)));
+        credit(mando: 2, renown: s.cls.hull / 4, supplies: loot.toDouble());
+        train(by == null ? const [] : [by], 45);
         reward(who, 15);
+        Guide.onSunk(this, s, by);
       }
     }
     if (q.ships.isEmpty) _disband(q);
@@ -451,6 +485,7 @@ class World extends Combat with Tactics {
       ..landing = 0;
     if (mineNow) {
       say(Tone.good, '${b.def.name}, liberada. ${b.def.freed}', at: b.pos);
+      feat(Feat(FeatKind.freed, '${b.def.name}, liberada', b.def.freed, at: b.pos, gains: (supplies: 40, mando: 6, pueblo: 8)));
       credit(mando: 6, pueblo: 8, supplies: 40, renown: 90);
       reward(q, 70);
       for (final s in q.ships) {
@@ -528,6 +563,7 @@ class World extends Combat with Tactics {
     if (q.duty != Duty.attack || prey == null || !prey.alive || prey.ships.any((s) => s.warship)) return;
     if (!q.ships.any((s) => prey.ships.any((p) => p.pos.dist(s.pos) < 1500))) return;
     final n = prey.ships.length;
+    feat(Feat(FeatKind.prize, 'Convoy apresado', prey.ships.first.cargo, at: q.pos, gains: (supplies: 22 * n, mando: 3, pueblo: 0)));
     credit(supplies: 22.0 * n, mando: 3, renown: 25);
     reward(q, 20);
     _voice(

@@ -12,6 +12,7 @@ import 'package:gimu/ui/images.dart';
 import 'package:gimu/ui/sheets.dart';
 import 'package:gimu/ui/theme.dart';
 import 'package:gimu/ui/world_screen.dart';
+import 'package:gimu/world/guide.dart';
 import 'package:gimu/world/world.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -21,6 +22,7 @@ Future<void> main() async {
   final map = Theater(jsonDecode(await rootBundle.loadString(Theater.asset)));
   await img.loadMap(map.image);
   final w = World(map, seed: 4)..flags.add('sabe:mandar'), me = w.mine.first;
+  if (q['s'] == 'start') Guide.begin(w);
   if (q['s'] == 'fight') w.order(me, Duty.attack, prey: w.squads.firstWhere((s) => s.name.startsWith('Patrulla')));
   if (q['s'] == 'fight') w.intelUntil = 1e9;
   if (q['s'] == 'assault') w.order(me, Duty.assault, base: 'jasab');
@@ -33,7 +35,7 @@ Future<void> main() async {
     MaterialApp(
       theme: theme(),
       debugShowCheckedModeBanner: false,
-      home: WorldScreen(key: key, world: w, images: img, onSave: () {}, fresh: q['s'] == 'start'),
+      home: WorldScreen(key: key, world: w, images: img, onSave: () {}),
     ),
   );
   await Future<void>.delayed(const Duration(milliseconds: 600));
@@ -68,6 +70,14 @@ Future<void> main() async {
     'career' => Panel.career,
     'radio' => Panel.radio,
     'ship' => me.ships.last,
+    'level' => () {
+      w.train([me.ships.first], 120);
+      return me.ships.first;
+    }(),
+    'freed' || 'rank' => () {
+      q['open'] == 'rank' ? w.credit(renown: 200) : w.onLanded(me, 'jasab');
+      return null;
+    }(),
     'foe' => w.squads.where((s) => s.side == Side.vorn && w.whereabouts(Side.auria, s) != null).firstOrNull,
     final b => w.bases[b],
   };

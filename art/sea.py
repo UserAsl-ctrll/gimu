@@ -9,7 +9,7 @@ from scipy.ndimage import gaussian_filter
 OUT = Path(__file__).parent.parent / "assets" / "world"
 
 
-def main(n=768, size=520.0):
+def main(n=1024, size=620.0):
     """Mar estadístico (espectro de Phillips): periódico, así encaja sin costuras."""
     for idx, (wind, seed, chop) in enumerate((((13, 5), 1, 1.0), ((6, -8), 2, 1.0))):
         r = np.random.default_rng(seed)
@@ -32,15 +32,35 @@ def main(n=768, size=520.0):
         spec = np.clip((-gx * -0.36 - gy * -0.33 + 0.87) * nz, 0, 1) ** 60
         rgb = lambda h: np.array([int(h[i : i + 2], 16) / 255 for i in (1, 3, 5)])
         if idx == 0:
-            # Poco contraste a propósito: el agua es fondo, y lo claro se reserva para barcos y espuma.
-            t = np.clip((lam - 0.35) / 0.6, 0, 1)[..., None]
-            img = rgb("#151c4b") * (1 - t) + rgb("#28336f") * t
-            img = img + (spec * 0.05)[..., None]
+            # Senos oscuros, caras al sol más claras y, en lo alto de las olas mayores, el verde de la luz que las atraviesa.
+            t = np.clip((lam - 0.3) / 0.62, 0, 1)[..., None]
+            img = rgb("#0a264c") * (1 - t) + rgb("#265a8c") * t
+            img = img + rgb("#1f7f93") * (np.clip(H - 0.9, 0, 2) * 0.16)[..., None]
+            img = img + (spec * 0.10)[..., None]
+            # Borreguillos: pocos, rotos y tumbados a favor del viento.
+            lace = np.fft.ifft2(np.fft.fft2(r.standard_normal((n, n))) * np.exp(-((K * 1.1) ** 2)) * K).real
+            lace /= lace.std()
+            caps = np.clip((H - 2.1) * 1.2, 0, 1) * np.clip(lace * 0.8 + 0.35, 0, 1) * 0.5
+            img = img * (1 - 0.62 * caps[..., None]) + rgb("#dfeaf0") * 0.62 * caps[..., None]
             Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8)).save(OUT / "sea.webp", quality=88)
         else:
             a = np.clip((lam - 0.62) * 0.9 + spec * 0.35, 0, 0.6)
-            img = np.dstack([np.full((n, n), 0.68), np.full((n, n), 0.75), np.full((n, n), 0.97), a])
+            img = np.dstack([np.full((n, n), 0.72), np.full((n, n), 0.86), np.full((n, n), 0.97), a])
             Image.fromarray((img * 255).astype(np.uint8)).save(OUT / "glint.webp", quality=80)
+
+
+def depth(n=512):
+    """Manchas de kilómetros: corrientes, fondo y sombra de nubes. Rompe la monotonía del mosaico."""
+    r = np.random.default_rng(9)
+    k = np.fft.fftfreq(n) * n
+    K = np.hypot(*np.meshgrid(k, k))
+    K[0, 0] = 1
+    F = np.fft.ifft2(np.fft.fft2(r.standard_normal((n, n))) * K**-1.7 * (K > 1.5)).real
+    F /= F.std()
+    dark, light = np.clip(F - 0.2, 0, 1.6) / 1.6 * 0.5, np.clip(-F - 0.5, 0, 1.5) / 1.5 * 0.34
+    a = np.maximum(dark, light)
+    c = np.where((dark > light)[..., None], [4, 16, 44], [62, 150, 176])
+    Image.fromarray(np.dstack([c, a * 255]).astype(np.uint8), "RGBA").save(OUT / "depth.webp", quality=80)
 
 
 def wake():
@@ -64,4 +84,5 @@ def wake():
 
 if __name__ == "__main__":
     main()
+    depth()
     wake()

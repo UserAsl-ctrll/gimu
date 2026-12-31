@@ -2,90 +2,120 @@ import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
+/// Portada: la misma imagen mientras carga y para empezar, así no hay ningún salto.
+class Cover extends StatelessWidget {
+  const Cover({super.key, this.progress, this.failed, this.onRetry, this.actions = const []});
+
+  /// Lo que lleva cargado; nulo cuando ya está.
+  final double? progress;
+  final String? failed;
+  final VoidCallback? onRetry;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: LayoutBuilder(
+      builder: (_, c) {
+        final wide = c.maxWidth > c.maxHeight * 1.15, low = c.maxHeight < 420;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(
+              'assets/art/title.webp',
+              fit: BoxFit.cover,
+              alignment: wide ? const Alignment(0, -0.1) : const Alignment(0.05, 0),
+              filterQuality: FilterQuality.medium,
+            ),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x99071421), Color(0x00071421), Color(0x00071421), Color(0xF2071421)],
+                  stops: [0, 0.3, 0.55, 0.95],
+                ),
+              ),
+            ),
+            SafeArea(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(24, low ? 12 : 38, 24, low ? 16 : 34),
+                child: Column(
+                  children: [
+                    _Logo(size: low ? 78 : (wide ? 132 : c.maxWidth * 0.31)),
+                    const Spacer(),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 340),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: failed != null
+                            ? [
+                                Text(failed!, textAlign: TextAlign.center, style: T.body),
+                                const SizedBox(height: 14),
+                                Btn('Reintentar', metal: Metal.gold, onTap: onRetry),
+                              ]
+                            : progress != null
+                            ? [Bar(progress!, color: C.gold, height: 12)]
+                            : [
+                                for (final (i, a) in actions.indexed) ...[if (i > 0) const SizedBox(height: 11), a],
+                              ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class _Logo extends StatelessWidget {
+  const _Logo({required this.size});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      ShaderMask(
+        shaderCallback: (r) => const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFFFFFFF), Color(0xFFFFE9B4), Color(0xFFE9A52B)],
+          stops: [0.2, 0.55, 0.9],
+        ).createShader(r),
+        blendMode: BlendMode.modulate,
+        child: Text(
+          'GIMU',
+          style: T.title.copyWith(
+            fontSize: size,
+            letterSpacing: size * 0.05,
+            height: 0.95,
+            color: Colors.white,
+            shadows: const [Shadow(color: Color(0xCC071421), blurRadius: 18, offset: Offset(0, 5))],
+          ),
+        ),
+      ),
+      Text(
+        'El Estrecho es tuyo',
+        style: T.strong.copyWith(fontSize: size * 0.2, letterSpacing: size * 0.012, shadows: halo),
+      ),
+    ],
+  );
+}
+
 class TitleScreen extends StatelessWidget {
   const TitleScreen({super.key, this.onContinue, required this.onNew});
   final VoidCallback? onContinue;
   final VoidCallback onNew;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: Container(
-      decoration: const BoxDecoration(
-        color: C.sea,
-        image: DecorationImage(image: AssetImage('assets/world/sea.webp'), repeat: ImageRepeat.repeat, scale: 1.4),
-      ),
-      child: LayoutBuilder(
-        builder: (_, c) {
-          final wide = c.maxWidth > 700, shipW = wide ? c.maxWidth * 0.86 : c.maxWidth * 1.5;
-          Widget ship(String name, double x, double w) => Align(
-            alignment: Alignment(x, 0),
-            child: Image.asset('assets/ships/${name}_top.webp', width: shipW * w),
-          );
-          return Stack(
-            children: [
-              Positioned(
-                left: wide ? c.maxWidth * 0.2 : -c.maxWidth * 0.12,
-                top: c.maxHeight * (wide ? 0.05 : 0.1),
-                width: shipW,
-                child: Transform.rotate(
-                  angle: -0.16,
-                  child: Column(
-                    spacing: shipW * 0.05,
-                    children: [ship('frigate', 0.5, 0.5), ship('carrier', 0, 1), ship('destroyer', -0.1, 0.62)],
-                  ),
-                ),
-              ),
-              const Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.bottomLeft,
-                      end: Alignment.topRight,
-                      colors: [Color(0xF2080B22), Color(0x99080B22), Color(0x00080B22)],
-                      stops: [0.1, 0.42, 0.72],
-                    ),
-                  ),
-                ),
-              ),
-              SafeArea(
-                child: Align(
-                  alignment: Alignment.bottomLeft,
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.all(wide ? 44 : 24),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 440),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'GIMU',
-                            style: T.title.copyWith(fontSize: wide ? 124 : 92, color: C.foam, height: 0.95),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'El Estrecho de Ormuz, entero y abierto. Tú das las órdenes; tus barcos saben qué hacer.',
-                            style: T.body.copyWith(color: C.foam, fontSize: 18),
-                          ),
-                          const SizedBox(height: 22),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 10,
-                            children: [
-                              if (onContinue != null) Btn('Continuar', filled: true, onTap: onContinue),
-                              Btn(onContinue == null ? 'Tomar el mando' : 'Empezar de nuevo', filled: onContinue == null, onTap: onNew),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    ),
+  Widget build(BuildContext context) => Cover(
+    actions: [
+      if (onContinue != null) Btn('Continuar', metal: Metal.gold, onTap: onContinue),
+      Btn(onContinue == null ? 'Tomar el mando' : 'Empezar de nuevo', metal: onContinue == null ? Metal.gold : Metal.steel, onTap: onNew),
+    ],
   );
 }

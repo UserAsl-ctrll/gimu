@@ -87,15 +87,24 @@ class Board {
     'g': _grainAt,
     'n': _n,
     'a': _nextAt,
+    't': tracked,
   };
   void restore(Map<String, dynamic> j, Squad? Function(int?) find) {
     quests.addAll([for (final q in j['q']) Quest.fromJson(q, find)]);
     _grainAt = (j['g'] as num).toDouble();
     _nextAt = (j['a'] as num).toDouble();
     _n = j['n'];
+    tracked = j['t'];
   }
 
   void open() => refresh();
+
+  /// El que se lleva entre manos: el único que ocupa pantalla.
+  String? tracked;
+  Quest? get current => quests.where((q) => q.id == tracked).firstOrNull ?? quests.firstOrNull;
+
+  /// Dónde se cumple.
+  V2 place(Quest q) => q.at ?? rumour(q.squad!);
 
   static const _plan = ['jasab', 'larak', 'abumusa', 'bandar'];
   static const _why = {
@@ -149,6 +158,15 @@ class Board {
     quests.remove(q);
     if (q.kind != QuestKind.free) {
       world.say(Tone.good, '${q.title}: cumplido. ${q.prize}.', at: by?.pos ?? q.at);
+      world.feat(
+        Feat(
+          FeatKind.quest,
+          q.title,
+          q.kind.label,
+          at: by?.pos ?? q.at,
+          gains: (supplies: q.supplies.round(), mando: q.mando.round(), pueblo: q.pueblo.round()),
+        ),
+      );
       world.credit(mando: q.mando, pueblo: q.pueblo, supplies: q.supplies, renown: 35);
       world.reward(by, 30);
     }
@@ -319,6 +337,8 @@ class Board {
 
   /// La orden que cumple un encargo.
   void assign(Quest q, Squad s) {
+    tracked = q.id;
+    world.flags.add('sabe:encargo');
     switch (q.kind) {
       case QuestKind.free:
         world.order(s, Duty.assault, base: q.base);

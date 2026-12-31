@@ -148,6 +148,9 @@ class DragOrder {
   DragOrder(this.from, this.to);
   final Object from;
   Offset to;
+
+  /// Ya ha salido del borde: a partir de ahí, volver a él mueve el mapa.
+  bool free = false;
 }
 
 /// Dedos y ratón sobre el mapa.
@@ -155,11 +158,22 @@ class DragOrder {
 /// Un dedo mueve el mapa, dos lo acercan, un toque elige. Si el dedo empieza sobre algo que
 /// [grab] reconoce, arrastrar no mueve el mapa: traza una orden que termina en [onDrop].
 class MapGestures extends StatefulWidget {
-  const MapGestures({super.key, required this.cam, required this.onTap, required this.onDrop, required this.grab, required this.child});
+  const MapGestures({
+    super.key,
+    required this.cam,
+    required this.onTap,
+    required this.onDrop,
+    required this.grab,
+    this.onHold,
+    required this.child,
+  });
   final MapCamera cam;
   final void Function(Offset) onTap;
   final Object? Function(Offset) grab;
   final void Function(Object from, Offset to) onDrop;
+
+  /// Dejar el dedo quieto.
+  final void Function(Offset)? onHold;
   final Widget child;
 
   @override
@@ -170,13 +184,14 @@ class MapGesturesState extends State<MapGestures> {
   MapCamera get cam => widget.cam;
 
   /// Lo que se mueve un dedo sin querer al tocar.
-  static const _slop = 11.0, _edge = 46.0;
+  static const _slop = 11.0, _edge = 46.0, _long = 0.5;
 
   final Map<int, Offset> _at = {};
   VelocityTracker? _speed;
   Offset _down = Offset.zero;
   Object? _held;
   bool _moved = false;
+  double _still = 0;
 
   /// Orden que se está trazando ahora mismo.
   DragOrder? drag;
@@ -192,6 +207,7 @@ class MapGesturesState extends State<MapGestures> {
       return;
     }
     _moved = false;
+    _still = 0;
     _down = e.localPosition;
     _held = widget.grab(_down);
     _speed = VelocityTracker.withKind(e.kind)..addPosition(e.timeStamp, e.localPosition);
@@ -240,13 +256,29 @@ class MapGesturesState extends State<MapGestures> {
     _speed = null;
   }
 
+  /// Una orden que empieza fuera del mapa, en la tarjeta del grupo.
+  void carry(Object from, Offset to) => drag = DragOrder(from, to);
+
+  void release({bool cancel = false}) {
+    final d = drag;
+    drag = null;
+    if (d != null && !cancel) widget.onDrop(d.from, d.to);
+  }
+
   /// Con una orden junto al borde, el mapa avanza solo. Se llama una vez por fotograma.
   void tick(double dt) {
-    final p = drag?.to;
+    if (_at.length == 1 && !_moved && widget.onHold != null && (_still += dt) > _long) {
+      _moved = true;
+      _held = null;
+      _speed = null;
+      widget.onHold!(_down);
+    }
+    final d = drag, p = d?.to;
     if (p == null) return;
     double push(double v, double size) => v < _edge ? _edge - v : (v > size - _edge ? size - _edge - v : 0);
     final o = Offset(push(p.dx, cam.screen.width), push(p.dy, cam.screen.height));
-    if (o != Offset.zero) cam.panBy(o * (dt * 9));
+    if (o == Offset.zero) d!.free = true;
+    if (o != Offset.zero && d!.free) cam.panBy(o * (dt * 9));
   }
 
   @override

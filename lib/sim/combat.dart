@@ -9,11 +9,15 @@ enum EventKind { explosion, splash, intercept, launch, muzzle, sunk }
 
 /// Algo que se ve en el mar. La interfaz lo convierte en efectos.
 class SeaEvent {
-  const SeaEvent(this.kind, this.pos, {this.text = '', this.size = 1});
+  const SeaEvent(this.kind, this.pos, {this.text = '', this.size = 1, this.on, this.damage = 0});
   final EventKind kind;
   final V2 pos;
   final String text;
   final double size;
+
+  /// Quién lo sufre, y cuánto casco le cuesta.
+  final Unit? on;
+  final double damage;
 }
 
 /// Física de todo lo que flota, vuela y explota, en cualquier punto del mundo y a la vez.
@@ -62,7 +66,8 @@ abstract class Combat {
   /// Deja algo para cuando acabe el paso en curso.
   void later(double wait, void Function() what) => _queue.add((time + wait, what));
 
-  void emit(EventKind k, V2 p, {String text = '', double size = 1}) => _events.add(SeaEvent(k, p, text: text, size: size));
+  void emit(EventKind k, V2 p, {String text = '', double size = 1, Unit? on, double damage = 0}) =>
+      _events.add(SeaEvent(k, p, text: text, size: size, on: on, damage: damage));
 
   // Lo que el mundo quiere saber.
   void onSunk(Ship s, Ship? by);
@@ -300,7 +305,8 @@ abstract class Combat {
 
   void hit(Unit u, double dmg, Ship? by, V2 at, {bool heavy = true, Side? from}) {
     if (!u.alive) return;
-    emit(EventKind.explosion, at, size: heavy ? 1.4 : 0.45);
+    final real = u is Site ? dmg : dmg * (0.8 + rng.nextDouble() * 0.4);
+    emit(EventKind.explosion, at, size: heavy ? 1.4 : 0.45, on: u, damage: math.min(real, u.hull));
     if (u is Site) {
       u.hull -= dmg;
       if (u.alive) return;
@@ -310,7 +316,7 @@ abstract class Combat {
       return;
     }
     final s = u as Ship;
-    s.hull -= dmg * (0.8 + rng.nextDouble() * 0.4);
+    s.hull -= real;
     if (heavy) {
       s.hitsTaken++;
       final where = rng.nextDouble(); // popa 0, proa 1

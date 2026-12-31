@@ -16,11 +16,25 @@ Mandas el Grupo Siete en un Estrecho de Ormuz entero y vivo: 380 × 330 km de co
 | Gesto | Qué hace |
 |---|---|
 | Arrastrar, pellizcar | Moverse y acercarse, de la carta entera a la cubierta de un barco |
-| Tocar el mar | Ir allí, o patrullar la zona |
-| Arrastrar desde un grupo | Orden directa: mar, enemigo, base o convoy |
+| Arrastrar la tarjeta de un grupo, o el propio grupo, al mapa | Orden directa: mar, enemigo, base o convoy. Antes de soltar se ve cuál es y cuánto tarda, y el mundo va a cámara lenta |
+| Tocar el mar | Ir allí |
+| Dejar el dedo en el mar | Patrullar la zona |
 | Tocar un barco, una base o un contacto | Su ficha, sin parar el mundo |
-| Tocar dos veces un grupo de la barra | La cámara lo acompaña |
+| Tocar otra vez la tarjeta del grupo elegido | La cámara lo acompaña |
 | Tocar una flecha del borde | Ir hasta allí |
+
+## Reglas de la interfaz
+
+Salen de estudiar cómo lo hacen los juegos grandes del género (`reports/`), y casi todas viven en `lib/ui/theme.dart`.
+
+- **Una sola cosa de oro en pantalla:** lo que toca ahora. Lo demás es acero; atacar, rojo.
+- **Un icono antes que una palabra, y una cifra antes que una frase.** El detalle, en «Más».
+- **La forma dice de quién es, y el color lo repite:** redondo y azul lo propio, en rombo y rojo lo de Vorn, cuadrado y amarillo lo que no se sabe.
+- **Un solo aviso a la vez,** con la cara de quien habla. El resto, en la bitácora.
+- **Lo que pasa se ve donde pasa:** destello, cifra de daño y barra que baja dejando rastro.
+- **Celebrar según el tamaño:** un ascenso llena la pantalla; lo demás pasa por arriba y no se queda con ningún toque.
+- **Se aprende mandando** (`lib/world/guide.dart`): cada lección mira el mundo y se va al cumplirse.
+- Botones de 46 px o más, texto de 13 o más, y la cámara nunca se mueve sola.
 
 La geografía es real; los países, las personas y la guerra son ficticios. Las distancias están comprimidas (1 km real son 250 m de juego) y el reloj del mundo va cuatro veces más deprisa que el de los barcos; los cascos van a su tamaño.
 
@@ -33,10 +47,12 @@ La geografía es real; los países, las personas y la guerra son ficticios. Las 
 | `lib/sim/squad.dart` | Cómo cumple un grupo una orden. Es el mismo cerebro para los dos bandos. |
 | `lib/sim/helm.dart` | Cómo se mueve un casco y cómo guarda su puesto en la formación. |
 | `lib/world/` | El mundo (`world.dart`), las bases, el mando de Vorn (`staff.dart`), los encargos (`quests.dart`) y la radio (`story.dart`). |
-| `lib/ui/` | Una pantalla (`world_screen.dart`), un dibujo (`world_painter.dart`) y las fichas (`sheets.dart`). |
+| `lib/ui/` | Una pantalla (`world_screen.dart`), un dibujo (`world_painter.dart`) y las fichas (`sheets.dart`, `cards.dart`). |
+| `lib/ui/theme.dart`, `hud.dart` | Las piezas (chapa, botón, barra) y los mandos que siempre están a la vista. |
+| `lib/ui/fanfare.dart`, `fx.dart` | Celebraciones, y efectos de combate. |
 | `lib/ui/map_view.dart` | La cámara y los gestos. Nunca enseña nada fuera del mapa. |
 | `lib/ui/sprites.dart` | Cómo se separa una nave del agua: sol, sombra, espuma y estela. Nunca con contornos. |
-| `art/` | Barcos, mar, mapa y ciudades como código. Blender genera planta y perfil de cada barco del mismo modelo. |
+| `art/` | Barcos, ilustraciones, retratos, iconos, mar, mapa y ciudades como código. Blender genera planta, perfil y lámina de cada barco del mismo modelo. |
 | `test/` | Reglas del combate, vida del mundo, gestos y una partida por la interfaz en cuatro tamaños de pantalla. |
 
 ## Comandos
@@ -50,6 +66,13 @@ tool/build_web.sh                         # web autocontenida en build/play
 ```
 
 Barcos (Python 3.13): `pip install bpy==5.2.6 pillow numpy scipy`, y después `python art/render.py [barco]`. Con `--draft` sale un borrador en segundos.
+
+```bash
+python art/hero.py [title|barco]          # portada y láminas de las fichas; también admite --draft
+python art/faces.py                       # retratos de comandantes
+python art/sea.py                         # agua, brillos, fondos y estela
+python art/glyphs.py icons.json           # fuente de iconos y lib/ui/icons.dart
+```
 
 ## Mapa y ciudades
 
@@ -74,6 +97,9 @@ Datos: © colaboradores de OpenStreetMap, vía Overture Maps (ODbL), y Mapzen Te
 - **Un barco:** función en `art/ships.py`, ficha en `lib/sim/specs.dart`.
 - **Una base:** su región en `zones.py` y su ficha en `lib/world/bases.dart`. Después, `tool/autoplay.dart` dice si se puede liberar.
 - **Un encargo:** un `QuestKind` y cuándo aparece, en `quests.dart`.
+- **Un comandante con cara:** una entrada en `art/faces.py` y su apellido en `lib/ui/people.dart`.
 - **Una llamada:** una entrada en `story.dart` y su efecto en `World.answer`.
+
+Iconos de [game-icons.net](https://game-icons.net), de Lorc, Delapouite, Skoll y otros, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). El crédito está también en la ficha de mando y debe seguir ahí.
 
 Tipografías Barlow y Josefin Sans, licencia OFL (`assets/fonts/`).

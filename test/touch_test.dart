@@ -91,6 +91,44 @@ void main() {
       expect(drops, hasLength(1));
     });
 
+    testWidgets('dejar el dedo quieto no es un toque; una orden puede venir de fuera del mapa', (t) async {
+      final held = <Offset>[], drops = <Offset>[], key = GlobalKey<MapGesturesState>();
+      phone(t);
+      cam = MapCamera(V2.zero, const V2(9000, 6000), maxZoom: 4)..resize(size);
+      cam.look(const V2(4500, 3000), zoom: 0.5);
+      taps = [];
+      await t.pumpWidget(
+        MapGestures(
+          key: key,
+          cam: cam,
+          onTap: taps.add,
+          onHold: held.add,
+          grab: (_) => null,
+          onDrop: (_, p) => drops.add(p),
+          child: const SizedBox.expand(),
+        ),
+      );
+      final g = await t.startGesture(const Offset(100, 100));
+      for (var i = 0; i < 40; i++) {
+        key.currentState!.tick(0.016);
+      }
+      await g.up();
+      expect(held, [const Offset(100, 100)]);
+      expect(taps, isEmpty);
+
+      // Nace en el borde: el mapa no se mueve hasta que el dedo sale de él y vuelve.
+      final from = cam.center, m = key.currentState!..carry('grupo', const Offset(385, 200));
+      m.tick(0.1);
+      expect(cam.center.dist(from), 0);
+      m.drag!.to = const Offset(200, 300);
+      m.tick(0.1);
+      m.drag!.to = const Offset(385, 300);
+      m.tick(0.1);
+      expect(cam.center.x, greaterThan(from.x));
+      m.release();
+      expect(drops, [const Offset(385, 300)]);
+    });
+
     testWidgets('la rueda del ratón también acerca', (t) async {
       await map(t);
       final m = TestPointer(9, PointerDeviceKind.mouse)..hover(const Offset(100, 100));

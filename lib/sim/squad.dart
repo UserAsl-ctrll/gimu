@@ -276,10 +276,11 @@ mixin Tactics on Combat {
       case Duty.attack:
         final at = q.prey == null || !q.prey!.alive ? null : whereabouts(q.side, q.prey!);
         if (at == null) {
+          final sunk = !(q.prey?.alive ?? false); // eso ya se ha dicho
           q
             ..prey = null
             ..duty = Duty.hold;
-          onLost(q);
+          if (!sunk) onLost(q);
           return _steer(q, lead, dt);
         }
         final soft = q.prey!.ships.every((s) => !s.warship);

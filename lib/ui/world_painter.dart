@@ -10,10 +10,13 @@ import '../sim/theater.dart';
 import '../sim/units.dart';
 import '../sim/v2.dart';
 import '../world/bases.dart';
+import '../world/guide.dart';
 import '../world/quests.dart';
 import '../world/world.dart';
 import 'fx.dart';
 import 'glyphs.dart';
+import 'hud.dart';
+import 'icons.dart';
 import 'images.dart';
 import 'map_view.dart';
 import 'sprites.dart';
@@ -34,8 +37,8 @@ class Desk {
   /// Lo que enseña la ficha: un barco, un grupo, una base.
   Object? shown;
 
-  /// Punto del mar que se ha tocado.
-  V2? mark;
+  /// Lo que se está enseñando a hacer, si queda algo.
+  Lesson? lesson;
 
   /// Dónde se dio la última orden, y cuándo.
   (V2, double)? ping;
@@ -44,15 +47,12 @@ class Desk {
   double now = 0;
 }
 
-Color ownerColor(Owner o) => switch (o) {
-  Owner.auria => C.auria,
-  Owner.vorn => C.vorn,
-  Owner.siege => C.gold,
-};
+/// Cuánto se exagera un barco a media distancia: la escala exacta solo importa de cerca.
+double boost(double zoom) => 1 + 0.9 * (1 - smooth(0.35, 1.5, zoom));
 
-/// Largo en pantalla. De lejos es un icono pequeño; de cerca, el barco a su escala.
-double shownLength(Ship s, double zoom) => math.max(s.cls.length * zoom, iconLength(s));
-double iconLength(Ship s) => 13 + s.cls.length * 0.075;
+/// Largo en pantalla. De lejos es un icono; de cerca, el barco a su escala.
+double shownLength(Ship s, double zoom) => math.max(s.cls.length * zoom * boost(zoom), iconLength(s));
+double iconLength(Ship s) => 27 + s.cls.length * 0.06;
 
 /// Cuánto se ve del barco real (1) y cuánto del icono (0).
 double _detail(double real, double icon) => smooth(icon * 0.55, icon * 0.95, real);
@@ -69,6 +69,7 @@ class WorldPainter extends CustomPainter {
     required this.dpr,
     required this.hud,
     required this.drag,
+    required this.under,
     required Listenable repaint,
   }) : super(repaint: repaint);
 
@@ -83,6 +84,9 @@ class WorldPainter extends CustomPainter {
   final double dpr;
   final EdgeInsets Function() hud;
   final DragOrder? Function() drag;
+
+  /// Qué orden saldría de soltar aquí: verbo, icono, color y a qué se pega.
+  final (String, IconData, Color, Offset?) Function(Offset) under;
   LabelSpace _space = LabelSpace();
 
   Theater get map => world.map;
@@ -116,13 +120,18 @@ class WorldPainter extends CustomPainter {
     _missiles(canvas);
     _flights(canvas);
     _particles(canvas, fx.glow, BlendMode.plus, 0.9);
+    final marks = edgeMarks(world, cam, hud(), desk.hand);
+    for (final m in marks) {
+      _space.block(Rect.fromCircle(center: m.$3, radius: 24));
+    }
     _sites(canvas);
     _groups(canvas);
     _places(canvas, screen);
     _quests(canvas, screen);
     _names(canvas);
+    _pops(canvas);
     _seas(canvas, screen);
-    _edges(canvas);
+    _edges(canvas, marks);
     _gesture(canvas);
   }
 
@@ -147,7 +156,14 @@ class WorldPainter extends CustomPainter {
       if (chart != null && z * u * dpr > 1.3) {
         inWorld(z * u, () => chart.paint(canvas, sheet, fine: z * u > 1.1));
       } else {
-        canvas.drawImageRect(img[map.image], sheet, Offset.zero & cam.screen, Paint()..filterQuality = FilterQuality.medium);
+        canvas.drawImageRect(
+          img[map.image],
+          sheet,
+          Offset.zero & cam.screen,
+          Paint()
+            ..filterQuality = FilterQuality.medium
+            ..colorFilter = ocean,
+        );
       }
       for (final MapEntry(key: id, value: im) in cards.entries) {
         final r = map.regions[id]!, to = Rect.fromPoints(cam.toScreen(r.min), cam.toScreen(r.max));
@@ -231,12 +247,14 @@ class WorldPainter extends CustomPainter {
 
     // A poco zoom el oleaje se agranda: evita el moaré y conserva textura.
     final k = math.max(1.0, 0.42 / cam.zoom);
-    layer('assets/world/sea.webp', 520 * k, t * 3, t * 1.5, 1);
-    layer('assets/world/glint.webp', 370 * k, -t * 4, t * 3.4, 0.22);
+    layer('assets/world/sea.webp', 620 * k, t * 3, t * 1.5, 1);
+    layer('assets/world/glint.webp', 430 * k, -t * 4, t * 3.4, 0.17);
+    // Fondos y corrientes: manchas de kilómetros que rompen la repetición.
+    layer('assets/world/depth.webp', 7400, 0, 0, 1);
     final close = smooth(0.7, 1.5, cam.zoom);
     if (close > 0) {
-      layer('assets/world/sea.webp', 120, t * 1.6, t * 0.8, close);
-      layer('assets/world/glint.webp', 86, -t * 2, t * 1.7, close * 0.16);
+      layer('assets/world/sea.webp', 170, t * 1.6, t * 0.8, close * 0.8);
+      layer('assets/world/glint.webp', 110, -t * 2, t * 1.7, close * 0.2);
     }
     _wakes(canvas);
   }
@@ -296,9 +314,9 @@ class WorldPainter extends CustomPainter {
     for (final s in world.sites) {
       if (!s.alive || s.side != Side.vorn) continue;
       final o = cam.toScreen(s.pos);
-      if (s.kind == SiteKind.radar) _dashed(canvas, o, Site.radarRange * cam.zoom, C.vorn.withValues(alpha: 0.45));
+      if (s.kind == SiteKind.radar) _dashed(canvas, o, Site.radarRange * cam.zoom, C.foe.withValues(alpha: 0.45));
       if (s.kind == SiteKind.battery && (desk.shown is Base && (desk.shown! as Base).def.id == s.base || desk.shown == s)) {
-        _dashed(canvas, o, Site.range * cam.zoom, C.alert.withValues(alpha: 0.7), w: 1.4);
+        _dashed(canvas, o, Site.range * cam.zoom, C.foe.withValues(alpha: 0.7), w: 1.4);
       }
     }
     if (desk.hand case final q? when q.alive && !q.docked) {
@@ -310,7 +328,7 @@ class WorldPainter extends CustomPainter {
     if (desk.shown case final Ship s when s.alive && (s.side == Side.auria || world.sees(Side.auria, s))) {
       final o = cam.toScreen(world.shipNow(s));
       if (s.cls.asmRange > 0) {
-        _dashed(canvas, o, s.cls.asmRange * cam.zoom, (s.side == Side.auria ? C.yellow : C.alert).withValues(alpha: 0.6));
+        _dashed(canvas, o, s.cls.asmRange * cam.zoom, (s.side == Side.auria ? C.doubt : C.foe).withValues(alpha: 0.6));
       }
     }
   }
@@ -329,15 +347,29 @@ class WorldPainter extends CustomPainter {
     for (final q in world.squads) {
       final lead = q.lead;
       if (q.side != Side.auria || lead == null || lead.berth != null || lead.route.isEmpty) continue;
-      final on = q == desk.hand, c = (q.merchant ? C.gold : C.foam).withValues(alpha: on ? 0.7 : 0.35);
-      _line(canvas, world.shipNow(lead), lead.route, c, on ? 1.6 : 1.1);
-      canvas.drawCircle(cam.toScreen(lead.route.last), on ? 3.5 : 2.5, Paint()..color = c);
+      final on = q == desk.hand, c = (q.merchant ? C.gold : C.own).withValues(alpha: on ? 0.85 : 0.4);
+      _line(canvas, world.shipNow(lead), lead.route, c, on ? 2.6 : 1.6);
+      if (on) icon(canvas, I.pin, cam.toScreen(lead.route.last) - const Offset(0, 9), 24, C.own);
     }
     // Contra quién va el grupo.
     if (desk.hand?.prey case final p? when desk.hand!.duty == Duty.attack) {
       if (world.whereabouts(Side.auria, p) case (final at, _)) {
-        final o = cam.toScreen(at);
-        canvas.drawCircle(o, 24, _stroke(C.alert.withValues(alpha: 0.8), 1.5));
+        _reticle(canvas, cam.toScreen(at), 30 + 2 * math.sin(desk.now * 4));
+      }
+    }
+  }
+
+  /// Cuatro esquinas que se cierran sobre el blanco.
+  void _reticle(Canvas canvas, Offset o, double r) {
+    for (final w in const [5.0, 2.4]) {
+      for (var i = 0; i < 4; i++) {
+        canvas.drawArc(
+          Rect.fromCircle(center: o, radius: r),
+          math.pi / 4 - 0.38 + i * math.pi / 2,
+          0.76,
+          false,
+          _stroke(w > 3 ? const Color(0x99040C16) : C.foe, w),
+        );
       }
     }
   }
@@ -345,16 +377,18 @@ class WorldPainter extends CustomPainter {
   // ------------------------------------------------------------------ unidades
 
   Color _ink(Side s) => switch (s) {
-    Side.auria => C.ally,
-    Side.vorn => C.alert,
-    Side.civil => const Color(0xFFB9B7A8),
+    Side.auria => C.own,
+    Side.vorn => C.foe,
+    Side.civil => C.civil,
   };
 
   /// El barco se separa del agua como en una foto aérea: al sol, con su sombra, su espuma y su estela.
   void _ship(Canvas canvas, Ship s) {
     final o = cam.toScreen(world.shipNow(s)), len = shownLength(s, cam.zoom), k = len / s.cls.length;
     if (!(Offset.zero & cam.screen).inflate(len).contains(o)) return;
-    final near = _detail(s.cls.length * cam.zoom, iconLength(s));
+    final near = _detail(s.cls.length * cam.zoom * boost(cam.zoom), iconLength(s));
+    if (s.side != Side.civil && s.squad == desk.hand && near > 0) _pool(canvas, o, len, near);
+    final flash = 1 - (fx.clock - (fx.flashes[s] ?? -9)) / Fx.flashLife;
     if (near > 0) {
       img
           .sprite(s.cls.topImage)
@@ -366,6 +400,7 @@ class WorldPainter extends CustomPainter {
             shadow: sun * (s.cls.beam * k * 0.3),
             foam: smooth(0, 0.8, s.speed / 14),
             alpha: near,
+            tint: flash > 0 ? ColorFilter.mode(Color.fromRGBO(255, 255, 255, 0.85 * flash), BlendMode.srcATop) : null,
           );
     }
     final icon = (1 - near) * (1 - _far);
@@ -381,6 +416,20 @@ class WorldPainter extends CustomPainter {
       );
     }
     if (s.decoyT > 0) _dashed(canvas, o, 60 * cam.zoom + 14, C.foam.withValues(alpha: 0.35));
+  }
+
+  /// Agua más clara bajo el grupo que manda: se sabe cuál es sin dibujar nada encima de él.
+  void _pool(Canvas canvas, Offset o, double len, double alpha) {
+    final r = len * 0.85;
+    canvas.drawCircle(
+      o,
+      r,
+      Paint()
+        ..shader = ui.Gradient.radial(o, r, [
+          const Color(0xFF9FDCFF).withValues(alpha: 0.24 * alpha),
+          const Color(0xFF9FDCFF).withValues(alpha: 0),
+        ]),
+    );
   }
 
   void _wrecks(Canvas canvas) {
@@ -536,7 +585,7 @@ class WorldPainter extends CustomPainter {
   static TextPainter label(String s, Color c, {double size = 14, bool chart = false}) {
     if (_text.length > 500) _text.clear();
     return _text.putIfAbsent((s, c, size, chart), () {
-      final halo = c == C.navy ? C.land : const Color(0xFF080B22);
+      final halo = c == C.navy ? C.land : const Color(0xFF040C16);
       return TextPainter(
         text: TextSpan(
           text: s,
@@ -558,6 +607,21 @@ class WorldPainter extends CustomPainter {
     });
   }
 
+  /// Icono de la fuente del juego, centrado en [o], con su sombra.
+  static void icon(Canvas canvas, IconData i, Offset o, double size, Color c, {bool shade = true}) {
+    if (_text.length > 500) _text.clear();
+    final p = _text.putIfAbsent((String.fromCharCode(i.codePoint), c, size, shade), () {
+      return TextPainter(
+        text: TextSpan(
+          text: String.fromCharCode(i.codePoint),
+          style: TextStyle(fontFamily: i.fontFamily, fontSize: size, height: 1, color: c, shadows: shade ? halo : null),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+    });
+    p.paint(canvas, o - Offset(p.width / 2, p.height / 2));
+  }
+
   /// Nombre, y barra de vida, de algo que ocupa [r] píxeles alrededor de [o]. Se omite si no cabe.
   void _name(
     Canvas canvas,
@@ -565,24 +629,42 @@ class WorldPainter extends CustomPainter {
     Offset o,
     double r,
     Color c, {
-    double? health,
+    Unit? life,
+    Color? bar,
     bool must = false,
-    double size = 14,
+    double size = 15,
     bool chart = false,
   }) {
-    final p = label(s, c, size: size, chart: chart), box = Size(math.max(p.width, 34), p.height + (health == null ? 0 : 6));
+    const wide = 52.0;
+    final p = label(s, c, size: size, chart: chart),
+        box = Size(math.max(p.width, life == null ? 34 : wide), p.height + (life == null ? 0 : 9));
     final at = _space.place(box, must: must, [
-      o + Offset(-box.width / 2, r + 4),
-      o + Offset(-box.width / 2, -r - 4 - box.height),
+      o + Offset(-box.width / 2, -r - 5 - box.height),
+      o + Offset(-box.width / 2, r + 5),
       o + Offset(r + 6, -box.height / 2),
       o + Offset(-r - 6 - box.width, -box.height / 2),
     ]);
     if (at == null) return;
     p.paint(canvas, at + Offset((box.width - p.width) / 2, 0));
-    if (health == null) return;
-    final b = Rect.fromLTWH(at.dx + box.width / 2 - 17, at.dy + p.height + 1.5, 34, 3);
-    canvas.drawRect(b, Paint()..color = const Color(0xAA080B22));
-    canvas.drawRect(Rect.fromLTWH(b.left, b.top, b.width * health, 3), Paint()..color = healthColor(health));
+    if (life == null) return;
+    final b = Rect.fromLTWH(at.dx + box.width / 2 - wide / 2, at.dy + p.height + 2, wide, 5);
+    paintBar(canvas, b, life.health, fx.ghost(life), bar ?? healthColor(life.health));
+  }
+
+  /// Daño recién recibido, subiendo desde donde ha entrado.
+  void _pops(Canvas canvas) {
+    for (final p in fx.pops) {
+      final k = (fx.clock - p.born) / Fx.popLife, u = p.on;
+      final o = cam.toScreen(u is Ship ? world.shipNow(u) : u.pos) - Offset(0, 16 + 38.0 * (1 - math.pow(1 - k, 2.4)));
+      final size = (19 + math.min(p.damage / 9, 9)).roundToDouble() * (k < 0.12 ? 1.35 : 1);
+      final t = label('−${p.damage.round()}', u.side == Side.auria ? C.bad : const Color(0xFFFFE28A), size: size.roundToDouble());
+      final fade = 1 - smooth(0.7, 1, k);
+      if (fade < 1) {
+        canvas.saveLayer((o & t.size).shift(const Offset(24, 0)).inflate(6), Paint()..color = Color.fromRGBO(0, 0, 0, fade));
+      }
+      t.paint(canvas, o + Offset(24, 0));
+      if (fade < 1) canvas.restore();
+    }
   }
 
   void _sites(Canvas canvas) {
@@ -595,20 +677,52 @@ class WorldPainter extends CustomPainter {
         continue;
       }
       if (s.kind == SiteKind.port) continue;
-      final c = _ink(s.side), r = math.max(s.radius * cam.zoom, 9.0), on = desk.shown == s;
-      // Cuatro esquinas: señalan sin tapar.
-      for (final (x, y) in const [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]) {
-        canvas.drawPath(
-          Path()..addPolygon([o + Offset(x * r, y * r * 0.45), o + Offset(x * r, y * r), o + Offset(x * r * 0.45, y * r)], false),
-          _stroke(c.withValues(alpha: on ? 1 : 0.8), on ? 2.4 : 1.6),
-        );
-      }
+      final c = _ink(s.side), r = math.max(s.radius * cam.zoom, 15.0), on = desk.shown == s;
+      _token(canvas, o, 14, s.side, const {SiteKind.battery: I.battery, SiteKind.radar: I.radar, SiteKind.depot: I.ammo}[s.kind]!, on: on);
       _space.block(Rect.fromCircle(center: o, radius: r));
-      _name(canvas, s.kind.label, o, r, c, health: s.health < 1 ? s.health : null, must: on);
+      _name(canvas, s.kind.label, o, r, c, life: s.health < 1 ? s : null, bar: c, must: on);
     }
   }
 
-  static const badge = 14.0;
+  static const badge = 19.0;
+
+  /// Ficha de carta. La forma dice de quién es, aunque no se distingan los colores:
+  /// redonda la propia, en rombo la de Vorn, cuadrada la que no se sabe.
+  void _token(
+    Canvas canvas,
+    Offset o,
+    double r,
+    Side side,
+    IconData? glyph, {
+    bool on = false,
+    bool sure = true,
+    double alpha = 1,
+    Color? fill,
+  }) {
+    final d = r * 1.28;
+    Path shape(double k) => !sure
+        ? (Path()..addRRect(RRect.fromRectAndRadius(Rect.fromCircle(center: o, radius: r * 0.92 + k), const Radius.circular(3))))
+        : side == Side.vorn
+        ? (Path()..addPolygon([
+            o + Offset(0, -d - k * 1.4),
+            o + Offset(d + k * 1.4, 0),
+            o + Offset(0, d + k * 1.4),
+            o + Offset(-d - k * 1.4, 0),
+          ], true))
+        : (Path()..addOval(Rect.fromCircle(center: o, radius: r + k)));
+    final top = fill ?? (!sure ? C.doubt : (side == Side.vorn ? C.foeFill : C.ownFill)), rim = on ? C.gold : (sure ? C.foam : C.ink);
+    canvas.drawPath(shape(3).shift(const Offset(0, 2.5)), Paint()..color = const Color(0xFF040C16).withValues(alpha: 0.6 * alpha));
+    canvas.drawPath(shape(on ? 3 : 1.8), Paint()..color = rim.withValues(alpha: alpha));
+    canvas.drawPath(
+      shape(0),
+      Paint()
+        ..shader = ui.Gradient.linear(o - Offset(0, r), o + Offset(0, r), [
+          Color.lerp(top, Colors.white, 0.22)!.withValues(alpha: alpha),
+          Color.lerp(top, Colors.black, 0.16)!.withValues(alpha: alpha),
+        ]),
+    );
+    if (glyph != null) icon(canvas, glyph, o, r * 1.3, (sure ? C.foam : C.ink).withValues(alpha: alpha), shade: false);
+  }
 
   /// Insignia de cada grupo cuando sus barcos ya no se distinguen, y los contactos que no se ven bien.
   void _groups(Canvas canvas) {
@@ -626,31 +740,20 @@ class WorldPainter extends CustomPainter {
         }
       }
       if (far == 0) continue;
-      final p = cam.toScreen(world.shipNow(lead)),
-          c = q.merchant && q.side == Side.auria
-              ? C.gold
-              : switch (q.side) {
-                  Side.auria => C.auria,
-                  Side.vorn => C.vorn,
-                  Side.civil => C.navyDeep,
-                };
+      final p = cam.toScreen(world.shipNow(lead));
       if (q.side == Side.civil) {
-        Glyphs.draw(canvas, Glyphs.ship, p, lead.heading, 13, const Color(0xFFB9B7A8), alpha: far);
+        Glyphs.draw(canvas, Glyphs.ship, p, lead.heading, 14, C.civil, alpha: far);
         continue;
       }
-      final r = q.merchant ? badge - 3 : badge;
-      canvas.drawCircle(p + const Offset(0, 1.5), r + 1.5, Paint()..color = C.navyDeep.withValues(alpha: 0.75 * far));
-      canvas.drawCircle(p, r, Paint()..color = c.withValues(alpha: far));
-      if (q == desk.hand || q == desk.shown) canvas.drawCircle(p, r + 5, _stroke(C.foam.withValues(alpha: 0.75 * far), 1.4));
-      if (world.time < q.hotUntil && q.side == Side.auria) {
+      final own = q.side == Side.auria, r = q.merchant ? badge - 5 : badge, on = q == desk.hand || q == desk.shown;
+      if (world.time < q.hotUntil && own) {
         final k = (desk.now * 0.8) % 1;
-        canvas.drawCircle(p, r + 4 + 16 * k, _stroke(C.alert.withValues(alpha: 0.8 * (1 - k) * far), 1.6));
+        canvas.drawCircle(p, r + 4 + 20 * k, _stroke(C.foe.withValues(alpha: 0.9 * (1 - k) * far), 2.4));
       }
-      Glyphs.draw(canvas, lead.cls.jets > 0 ? Glyphs.carrier : Glyphs.ship, p, lead.heading, r * 1.45, C.land, alpha: far);
-      _space.block(Rect.fromCircle(center: p, radius: r));
-      if (far > 0.5) {
-        _name(canvas, q.name, p, r, q.side == Side.vorn ? const Color(0xFFE9B3A8) : C.foam, chart: true, must: q == desk.hand);
-      }
+      _token(canvas, p, r, q.side, null, on: on, alpha: far, fill: q.merchant && own ? C.goldDeep : null);
+      Glyphs.draw(canvas, lead.cls.jets > 0 ? Glyphs.carrier : Glyphs.ship, p, lead.heading, r * 1.5, C.foam, alpha: far);
+      _space.block(Rect.fromCircle(center: p, radius: r + 4));
+      if (far > 0.5) _name(canvas, q.name, p, r + 4, own ? C.foam : const Color(0xFFFFC2B6), must: on);
     }
   }
 
@@ -658,12 +761,12 @@ class WorldPainter extends CustomPainter {
   void _doubt(Canvas canvas, Squad q, V2 at, Track t) {
     final o = cam.toScreen(at), fade = (1 - t.age / Track.memory).clamp(0.3, 1.0), r = math.max((1100 + t.age * 7) * cam.zoom, 13.0);
     if (!(Offset.zero & cam.screen).inflate(r).contains(o)) return;
-    canvas.drawCircle(o, r, Paint()..color = C.vorn.withValues(alpha: 0.14 * fade));
-    _dashed(canvas, o, r, C.alert.withValues(alpha: 0.75 * fade), w: 1.4);
-    final p = label('?', C.alert, size: 18);
-    p.paint(canvas, o - Offset(p.width / 2, p.height / 2));
-    _space.block(Rect.fromCircle(center: o, radius: 10));
-    if (t.identified) _name(canvas, q.name, o, 12, const Color(0xFFE9B3A8), chart: true);
+    canvas.drawCircle(o, r, Paint()..color = C.doubt.withValues(alpha: 0.10 * fade));
+    _dashed(canvas, o, r, C.doubt.withValues(alpha: 0.8 * fade), w: 1.8);
+    _token(canvas, o, 13, Side.vorn, null, sure: false, on: q == desk.shown);
+    icon(canvas, t.identified ? I.fleet : I.ear, o, 18, C.ink, shade: false);
+    _space.block(Rect.fromCircle(center: o, radius: 16));
+    if (t.identified) _name(canvas, q.name, o, 17, C.doubt);
   }
 
   void _names(Canvas canvas) {
@@ -689,8 +792,10 @@ class WorldPainter extends CustomPainter {
         s.name,
         spots[s]!,
         reach(s),
-        desk.shown == s ? Colors.white : (s.side == Side.vorn ? const Color(0xFFE9A496) : (own ? C.foam : const Color(0xFFC9C7BA))),
-        health: s.warship || s.health < 1 ? s.health : null,
+        desk.shown == s ? Colors.white : (s.side == Side.vorn ? const Color(0xFFFFC2B6) : (own ? C.foam : C.civil)),
+        size: s.side == Side.civil ? 13 : 15,
+        life: s.side != Side.civil || s.health < 1 ? s : null,
+        bar: own ? null : C.foe,
         must: desk.shown == s,
       );
     }
@@ -707,13 +812,18 @@ class WorldPainter extends CustomPainter {
       if (!screen.inflate(120).contains(q)) continue;
       var gap = 8.0;
       if (b != null) {
-        final col = ownerColor(b.owner), on = desk.shown == b, r = 7.5 + 2 * smooth(0.3, 0.6, z);
-        canvas.drawCircle(q, r, Paint()..color = C.navyDeep);
-        canvas.drawCircle(q, r, _stroke(col, on ? 3.6 : 2.2));
-        canvas.drawCircle(q, r * 0.45, Paint()..color = col);
-        if (on) canvas.drawCircle(q, r + 6, _stroke(C.gold, 1.6));
-        _space.block(Rect.fromCircle(center: q, radius: r));
-        gap = r + 5;
+        final on = desk.shown == b, r = 11 + 3 * smooth(0.3, 0.6, z);
+        _token(
+          canvas,
+          q,
+          r,
+          b.owner == Owner.vorn ? Side.vorn : Side.auria,
+          b.open ? I.anchor : I.flag,
+          on: on,
+          fill: b.owner == Owner.siege ? C.goldDeep : null,
+        );
+        _space.block(Rect.fromCircle(center: q, radius: r + 4));
+        gap = r + 8;
       } else if (p.kind == PlaceKind.city) {
         canvas.drawCircle(q, 4, Paint()..color = C.land);
         canvas.drawCircle(q, 2.6, Paint()..color = C.navy);
@@ -721,7 +831,7 @@ class WorldPainter extends CustomPainter {
         gap = 6 + 26 * z;
       }
       final here = b == null ? 0 : world.mine.where((m) => m.docked && m.ships.first.berth == b.def.id).length;
-      final text = here == 0 ? p.name : '${p.name} ⚓', size = b == null ? 14.0 : 15.0;
+      final text = here == 0 ? p.name : '${p.name} ($here)', size = b == null ? 14.0 : 17.0;
       final gold = label(text, C.gold, size: size, chart: true), s = gold.size;
       final sides = {
         'n': Offset(-s.width / 2, -s.height - gap),
@@ -752,13 +862,14 @@ class WorldPainter extends CustomPainter {
       if (at == null) continue;
       final o = cam.toScreen(at);
       if (!screen.inflate(20).contains(o)) continue;
-      const r = 7.0;
-      final d = Path()
-        ..addPolygon([o + const Offset(0, -r), o + const Offset(r, 0), o + const Offset(0, r), o + const Offset(-r, 0)], true);
-      canvas.drawPath(d.shift(const Offset(0, 1.5)), Paint()..color = C.navyDeep);
-      canvas.drawPath(d, Paint()..color = C.gold);
+      final on = q == world.board.current, r = on ? 17.0 : 12.0;
+      if (on) canvas.drawCircle(o, r + 6 + 3 * math.sin(desk.now * 3), Paint()..color = C.gold.withValues(alpha: 0.28));
+      canvas.drawCircle(o + const Offset(0, 2), r + 2.5, Paint()..color = const Color(0x99040C16));
+      canvas.drawCircle(o, r + 1.8, Paint()..color = C.ink);
+      canvas.drawCircle(o, r, Paint()..color = C.gold);
+      icon(canvas, q.icon, o, r * 1.4, C.ink, shade: false);
       _space.block(Rect.fromCircle(center: o, radius: r));
-      _name(canvas, q.title, o, r, C.gold, chart: true);
+      if (on || cam.zoom > 0.02) _name(canvas, q.title, o, r + 2, C.gold, must: on);
     }
   }
 
@@ -783,11 +894,11 @@ class WorldPainter extends CustomPainter {
 
   /// Flechas hacia tus grupos, y hacia los contactos cercanos al que mandas, cuando no caben en pantalla.
   /// Tocarlas lleva la cámara hasta allí.
-  static List<(Squad, V2, Offset, double)> edgeMarks(World w, MapCamera cam, EdgeInsets hud, Squad? hand) {
+  static List<(Squad?, V2, Offset, double)> edgeMarks(World w, MapCamera cam, EdgeInsets hud, Squad? hand) {
     final screen = Offset.zero & cam.screen, box = (hud + const EdgeInsets.all(22)).deflateRect(screen);
     if (box.width < 60 || box.height < 60) return const [];
-    final out = <(Squad, V2, Offset, double)>[], c = box.center;
-    void mark(Squad q, V2 at) {
+    final out = <(Squad?, V2, Offset, double)>[], c = box.center;
+    void mark(Squad? q, V2 at) {
       final o = cam.toScreen(at);
       if (screen.contains(o)) return;
       final d = o - c, k = math.min(box.width / 2 / math.max(d.dx.abs(), 1e-6), box.height / 2 / math.max(d.dy.abs(), 1e-6)), e = c + d * k;
@@ -797,6 +908,8 @@ class WorldPainter extends CustomPainter {
     for (final q in w.mine) {
       mark(q, q.pos);
     }
+    // El encargo que se sigue: sin grupo, porque es un sitio.
+    if (w.board.current case final q? when !w.flags.contains('guía')) mark(null, w.board.place(q));
     if (hand == null || hand.docked) return out;
     for (final q in w.squads) {
       if (q.side != Side.vorn || !q.alive) continue;
@@ -806,11 +919,16 @@ class WorldPainter extends CustomPainter {
     return out;
   }
 
-  void _edges(Canvas canvas) {
-    for (final (q, _, at, angle) in edgeMarks(world, cam, hud(), desk.hand)) {
-      final c = q.side == Side.vorn ? C.alert : (world.time < q.hotUntil ? C.yellow : C.ally), s = q.lead!;
+  void _edges(Canvas canvas, List<(Squad?, V2, Offset, double)> marks) {
+    for (final (q, _, at, angle) in marks) {
+      if (q == null) {
+        Glyphs.arrow(canvas, at, angle, C.gold);
+        icon(canvas, world.board.current!.icon, at, 21, C.gold, shade: false);
+        continue;
+      }
+      final c = q.side == Side.vorn ? C.foe : (world.time < q.hotUntil ? C.warn : C.own), s = q.lead!;
       Glyphs.arrow(canvas, at, angle, c);
-      Glyphs.draw(canvas, s.cls.jets > 0 ? Glyphs.carrier : Glyphs.ship, at, s.heading, 20, c);
+      Glyphs.draw(canvas, s.cls.jets > 0 ? Glyphs.carrier : Glyphs.ship, at, s.heading, 23, c);
     }
   }
 
@@ -832,22 +950,48 @@ class WorldPainter extends CustomPainter {
     return (_plan!.$3, d / math.max(q.speed * 0.94, 1) / Scale.hour);
   }
 
-  static String span(double h) => h < 1 ? '${(h * 60).round()} min' : '${h.floor()} h ${((h % 1) * 60).round().toString().padLeft(2, '0')}';
-
   void _gesture(Canvas canvas) {
-    if (desk.ping case (final at, final t) when desk.now - t < 0.7) {
-      final k = (desk.now - t) / 0.7;
-      canvas.drawCircle(cam.toScreen(at), 8 + 26 * k, _stroke(C.foam.withValues(alpha: 0.7 * (1 - k)), 1.4));
+    if (desk.ping case (final at, final t) when desk.now - t < 0.6) {
+      final k = (desk.now - t) / 0.6;
+      canvas.drawCircle(cam.toScreen(at), 34 - 22 * k, _stroke(C.own.withValues(alpha: 1 - k), 3));
     }
-    final d = drag(), q = d == null ? desk.hand : d.from as Squad, to = d == null ? desk.mark : cam.toWorld(d.to);
-    if (q == null || to == null || !q.alive) return;
+    final d = drag();
+    if (d == null) return _show(canvas);
+    final q = d.from as Squad;
+    if (!q.alive) return;
+    // Lo que hay bajo el dedo dice qué orden es.
+    final to = cam.toWorld(d.to);
+    final (verb, glyph, ink, snap) = under(d.to);
     final (route, h) = _course(q, to);
-    final o = cam.toScreen(to);
-    _line(canvas, q.pos, route, C.foam.withValues(alpha: 0.9), 1.8);
-    canvas.drawCircle(o, 6, _stroke(C.foam, 1.6));
-    canvas.drawCircle(o, 2, Paint()..color = C.foam);
-    final p = label(route.isEmpty ? 'Sin paso' : span(h), C.foam, size: 17);
-    p.paint(canvas, o - Offset(p.width / 2, d == null ? 30 : 62)); // por encima del dedo
+    final o = snap ?? d.to;
+    _line(canvas, q.pos, route, const Color(0xB3040C16), 7);
+    _line(canvas, q.pos, route, ink, 3.6);
+    ink == C.foe ? _reticle(canvas, o, 32) : canvas.drawCircle(o, 26, _stroke(ink, 3));
+    final t = label(route.isEmpty ? 'Sin paso' : '$verb, ${span(h)}', C.foam, size: 20), w = t.width + 54;
+    final x = (o.dx - w / 2).clamp(8.0, cam.screen.width - w - 8),
+        y = o.dy < 250 ? o.dy + 52 : o.dy - 102; // donde no lo tape el dedo ni los avisos
+    final box = Rect.fromLTWH(x, y, w, 42), plate = Plate.outline(box, 9);
+    canvas
+      ..drawPath(plate.shift(const Offset(0, 3)), Paint()..color = const Color(0x80040C16))
+      ..drawPath(plate, Paint()..color = Metal.hull.bottom)
+      ..drawPath(plate, _stroke(ink, 2));
+    icon(canvas, route.isEmpty ? I.cross : glyph, box.centerLeft + const Offset(25, 0), 25, ink, shade: false);
+    t.paint(canvas, Offset(x + 43, box.center.dy - t.height / 2));
+  }
+
+  /// Un dedo que hace el gesto que toca aprender.
+  void _show(Canvas canvas) {
+    final l = desk.lesson;
+    if (l == null || l.from == null || l.at == null || desk.shown != null) return;
+    final a = cam.toScreen(l.from!),
+        b = cam.toScreen(l.at!),
+        t = desk.now % 2.4,
+        k = smooth(0.4, 1.5, t),
+        fade = smooth(0, 0.3, t) * (1 - smooth(1.9, 2.3, t));
+    final o = Offset.lerp(a, b, k)!;
+    canvas.drawLine(a, o, _stroke(C.gold.withValues(alpha: 0.9 * fade), 4)..strokeCap = StrokeCap.round);
+    canvas.drawCircle(o, 17, Paint()..color = C.gold.withValues(alpha: 0.35 * fade));
+    icon(canvas, I.finger, o + const Offset(9, 22), 46, C.foam.withValues(alpha: (fade * 10).round() / 10));
   }
 
   @override

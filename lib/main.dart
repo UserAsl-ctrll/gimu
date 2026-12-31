@@ -10,6 +10,7 @@ import 'ui/images.dart';
 import 'ui/theme.dart';
 import 'ui/title_screen.dart';
 import 'ui/world_screen.dart';
+import 'world/guide.dart';
 import 'world/world.dart';
 
 void main() {
@@ -58,7 +59,6 @@ class _GameFlowState extends State<GameFlow> {
   GameImages? _images;
   double _progress = 0;
   World? _saved, _world;
-  bool _fresh = false;
   String? _failed;
   late Theater _map;
 
@@ -77,6 +77,8 @@ class _GameFlowState extends State<GameFlow> {
       });
       await images.loadMap(map.image);
       if (!mounted) return;
+      await warm(context);
+      if (!mounted) return;
       setState(() {
         _map = map;
         _saved = saved;
@@ -89,47 +91,24 @@ class _GameFlowState extends State<GameFlow> {
     }
   }
 
-  void _play(World w, {bool fresh = false}) => setState(() {
-    _world = w;
-    _fresh = fresh;
-  });
+  void _play(World w) => setState(() => _world = w);
 
   @override
   Widget build(BuildContext context) {
     if (_images == null) {
-      return Scaffold(
-        body: Center(
-          child: SizedBox(
-            width: 220,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('GIMU', style: T.title.copyWith(fontSize: 64, color: C.foam)),
-                const SizedBox(height: 12),
-                Bar(_progress, color: C.foam, track: C.line),
-                if (_failed case final f?) ...[
-                  const SizedBox(height: 16),
-                  Text(
-                    f,
-                    textAlign: TextAlign.center,
-                    style: T.body.copyWith(color: C.foam),
-                  ),
-                  const SizedBox(height: 12),
-                  Btn('Reintentar', filled: true, onTap: _load),
-                ],
-              ],
-            ),
-          ),
-        ),
-      );
+      return Cover(progress: _progress, failed: _failed, onRetry: _load);
     }
     final w = _world;
     if (w == null) {
       return TitleScreen(
         onContinue: _saved == null ? null : () => _play(_saved!),
-        onNew: () => _play(World(_map, seed: DateTime.now().millisecondsSinceEpoch & 0xffffff), fresh: true),
+        onNew: () {
+          final w = World(_map, seed: DateTime.now().millisecondsSinceEpoch & 0xffffff);
+          Guide.begin(w);
+          _play(w);
+        },
       );
     }
-    return WorldScreen(world: w, images: _images!, fresh: _fresh, onSave: () => SaveStore.save(w));
+    return WorldScreen(world: w, images: _images!, onSave: () => SaveStore.save(w));
   }
 }
