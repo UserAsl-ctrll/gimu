@@ -1,7 +1,11 @@
 // Combate ya empezado, para revisar el aspecto: flutter run -t tool/demo_battle.dart
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 import 'package:gimu/campaign/campaign.dart';
-import 'package:gimu/sim/scenario.dart';
+import 'package:gimu/campaign/war.dart';
 import 'package:gimu/sim/specs.dart';
+import 'package:gimu/sim/theater.dart';
 import 'package:gimu/sim/units.dart';
 import 'package:gimu/sim/v2.dart';
 import 'package:gimu/ui/battle_screen.dart';
@@ -12,36 +16,45 @@ import 'package:material_ui/material_ui.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final img = await GameImages.load((_) {});
+  final map = Theater(jsonDecode(await rootBundle.loadString(Theater.asset)));
+  final c = Campaign(map)..victories = 1;
+  final id = Uri.base.queryParameters['at'] ?? 'bandar', base = c.war.bases[id]!;
+  c.war.pos = c.war.dock(id == 'jasab' ? 'larak' : 'jasab');
+  final k = Contact(ContactKind.base, base: base, foes: [...base.guard, ...c.war.groups[2].ships], spotted: true);
+  final battle = c.startBattle(k, seed: 4);
+  await img.loadGround(battle.ground!);
   final key = GlobalKey<BattleScreenState>();
   runApp(
     MaterialApp(
       theme: theme(),
       debugShowCheckedModeBanner: false,
-      home: BattleScreen(key: key, campaign: Campaign(op: 2, decided: true), images: img, onEnd: (_) {}, seed: 4),
+      home: BattleScreen(key: key, campaign: c, battle: battle, brief: c.briefOf(k), images: img, onEnd: (_) {}),
     ),
   );
   WidgetsBinding.instance.addPostFrameCallback((_) {
     final s = key.currentState!, b = s.battle;
     final own = b.fleet(Side.auria).toList();
     final foes = b.fleet(Side.vorn).toList();
-    deploy(own, const V2(4850, 3250));
     own[1].radarOn = true;
-    for (final o in own) {
-      b.orderMove(o, o.pos + const V2(900, 150));
+    // Escena ya empezada, frente al puerto.
+    final near = battle.terrain.nearestSea(battle.port!.pos + const V2(900, 2100));
+    for (final (i, o) in own.indexed) {
+      o.pos = battle.terrain.nearestSea(near + V2(i * 330.0, i.isOdd ? -260 : 240));
+      o.heading = -1.6;
+      b.orderMove(o, battle.port!.pos + const V2(300, 900));
       o.speed = 25;
     }
     own[2]
       ..fire = 0.5
       ..hull = 55
       ..systems[ShipSystem.weapons] = 0.3;
-    foes[0].pos = const V2(6900, 3900);
-    foes[1].pos = const V2(6200, 3400);
-    b.launch(own[0], FlightTask.patrol, const V2(5600, 3300));
+    foes[0].pos = battle.terrain.nearestSea(near + const V2(1500, -700));
+    b.launch(own[0], FlightTask.patrol, near + const V2(700, -500));
     b.advance(4);
-    b.fireTogether(foes[1], {own[1]: 6, own[2]: 4});
+    b.fireTogether(foes[0], {own[1]: 6, own[2]: 4});
     s.cam
-      ..center = const V2(5650, 3250)
-      ..zoom = MediaQuery.sizeOf(key.currentContext!).width < 760 ? 0.33 : 0.62;
-    s.sel.inspected = Uri.base.queryParameters['card'] == 'foe' ? foes[1] : own[2];
+      ..center = near + const V2(300, -700)
+      ..zoom = MediaQuery.sizeOf(key.currentContext!).width < 760 ? 0.22 : 0.34;
+    if (Uri.base.queryParameters['card'] != null) s.sel.inspected = own[2];
   });
 }

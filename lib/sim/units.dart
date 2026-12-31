@@ -81,6 +81,9 @@ class Ship extends Unit {
   double heading, speed = 0;
   V2? dest;
 
+  /// Puntos por los que pasa hasta [dest] rodeando la costa.
+  List<V2> route = [];
+
   double fire = 0, flood = 0;
   final Map<ShipSystem, double> systems = {for (final s in ShipSystem.values) s: 1.0};
   DamageControl focus = DamageControl.fire;
@@ -135,16 +138,6 @@ class Site extends Unit {
 
   @override
   double get radius => kind == SiteKind.port ? 90 : 36;
-}
-
-/// Isla: imagen + círculos que bloquean el paso y la línea de visión.
-class Island {
-  const Island(this.image, this.pos, this.size, this.blocks);
-  final String image;
-  final V2 pos, size;
-
-  /// (centro relativo, radio)
-  final List<(V2, double)> blocks;
 }
 
 class Missile {

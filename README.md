@@ -2,25 +2,32 @@
 
 Táctica naval 2D con campaña, en Flutter (Android, iOS y web). *Gimu*: el deber que nunca se termina de pagar.
 
-Mandas el Grupo Siete: tres barcos, un estrecho bloqueado y órdenes que quizá no debas cumplir.
+Mandas el Grupo Siete: tres barcos y el Estrecho de Ormuz bloqueado. Libera Bandar Abbas antes de que Dubái se quede sin comida.
 
 ## Cómo se juega
 
-- **Ver sin ser visto.** Tu radar te da alcance, pero delata tu posición. Aviones, helicópteros e islas son la alternativa.
-- **Saturar.** Cuatro misiles se derriban; ocho hacen daño; dieciséis hunden. Las andanadas conjuntas llegan a la vez.
-- **Aguantar.** Fuego, inundación y averías por zonas. Tú eliges qué se atiende primero.
-- **Decidir.** Cada decisión cambia el siguiente combate, los suministros y cuál de los cuatro finales te toca.
+**En el mapa** corre el tiempo:
 
-Todo es ficticio: países, personas y barcos.
+- **Moverse sin que te vean.** Los círculos rojos son lo que vigila Vorn. Si llegas en silencio, eliges tú: atacar por sorpresa o dejarlos pasar.
+- **Alimentar Dubái.** Envía convoyes de grano y protégelos. Es el reloj de la partida.
+- **Cortar suministros.** Una base sin convoyes tiene menos misiles.
+- **Liberar.** Jasab te da puerto en mitad del Estrecho; Larak, sus ojos; Abu Musa cierra la entrada de refuerzos.
+
+**En combate** mandas barco a barco sobre la costa real:
+
+- **Saturar.** Cuatro misiles se derriban; ocho hacen daño; dieciséis hunden. Las andanadas conjuntas llegan a la vez.
+- **Aguantar.** Fuego, inundación y averías por zonas. Los daños siguen ahí en el siguiente combate, los tuyos y los suyos.
+
+Tus decisiones cambian la guerra y cuál de los seis finales te toca. La geografía es real; los países, las personas y la guerra son ficticios.
 
 ## Estructura
 
 | Carpeta | Qué contiene |
 |---|---|
 | `lib/sim/` | Simulación en Dart puro, sin Flutter y determinista. |
-| `lib/campaign/` | Estado de la partida y guion (`story.dart` tiene todo el texto). |
-| `lib/ui/` | Pantallas, mapa táctico, efectos y fichas. |
-| `art/` | Barcos e islas como código: Blender genera planta y perfil del mismo modelo. |
+| `lib/campaign/` | La guerra en el mapa (`war.dart`), las bases (`bases.dart`), la partida y el guion (`story.dart`). |
+| `lib/ui/` | Pantallas, mapa, combate, efectos y fichas. |
+| `art/` | Barcos, mar, mapa y ciudades como código. Blender genera planta y perfil de cada barco del mismo modelo. |
 | `test/` | Reglas, equilibrio (partidas automáticas) y campaña completa por la interfaz. |
 
 ## Comandos
@@ -28,31 +35,33 @@ Todo es ficticio: países, personas y barcos.
 ```bash
 flutter run                               # jugar
 flutter test                              # reglas, equilibrio e interfaz
-flutter run -t tool/demo_battle.dart      # combate ya empezado, para revisar el aspecto
+flutter run -t tool/demo_war.dart         # mapa a mitad de campaña, para revisar el aspecto
+flutter run -t tool/demo_battle.dart      # combate ya empezado
 tool/build_web.sh                         # web autocontenida en build/play
 ```
 
-Arte (Python 3.13): `pip install bpy==5.2.6 pillow numpy scipy`, y después `python art/render.py [barco]` o `python art/world.py [isla]`. Con `--draft` sale un borrador en segundos.
+Barcos (Python 3.13): `pip install bpy==5.2.6 pillow numpy scipy`, y después `python art/render.py [barco]`. Con `--draft` sale un borrador en segundos.
 
-## Mapa estratégico
+## Mapa y ciudades
 
-Carta de una zona real (`assets/theater/`), con relieve, costa y calles auténticos. Para generarla, con las dependencias del arte más `pyarrow` y `shapely`:
+Costa, calles y relieve reales de una zona (`assets/theater/`), sin Blender. Hace falta `pip install pillow numpy scipy shapely contourpy pyarrow`:
 
 ```bash
-python art/theater/fetch.py ormuz DATOS        # descarga los datos (unos 150 MB)
-python art/theater/render_map.py ormuz DATOS   # dibuja la carta (--draft para un borrador)
-python art/theater/export.py ormuz DATOS       # lugares y rutas; falla si una ruta toca tierra
-flutter run -t tool/demo_map.dart              # verla
+python art/theater/fetch.py ormuz DATOS          # descarga los datos (unos 150 MB)
+python art/theater/render_map.py ormuz DATOS     # la carta azul
+python art/theater/cities.py ormuz DATOS         # ciudades y puertos en miniatura
+python art/theater/export.py ormuz DATOS         # mar navegable y objetivos; siempre el último
 ```
 
-`export.py` va siempre después de `render_map.py`. Las rutas son aproximadas y no sirven para navegar.
+La misma miniatura es la ciudad del mapa, la foto de su ficha y el terreno del combate.
 
 Datos: © colaboradores de OpenStreetMap, vía Overture Maps (ODbL), y Mapzen Terrain Tiles. La atribución debe seguir visible en el mapa.
 
 ## Añadir contenido
 
-- **Una zona del mapa:** una entrada en `art/theater/zones.py` y los tres pasos de arriba.
+- **Una zona del mapa:** una entrada en `art/theater/zones.py` y los pasos de arriba.
 - **Un barco:** función en `art/ships.py`, ficha en `lib/sim/specs.dart`.
-- **Una operación:** mapa y enemigos en `lib/sim/scenario.dart`, escena y decisión en `lib/campaign/story.dart`. Después, `flutter test` dice si se puede ganar y cuánto castiga.
+- **Una base:** su región en `zones.py`, su ficha en `lib/campaign/bases.dart` y sus órdenes en `story.dart`. Después, `flutter test` dice si se puede ganar y cuánto castiga.
+- **Una decisión:** un capítulo en `story.dart` y su efecto en `Campaign.choose`.
 
-Tipografía Barlow, licencia OFL (`assets/fonts/OFL.txt`).
+Tipografías Barlow y Josefin Sans, licencia OFL (`assets/fonts/`).

@@ -25,7 +25,11 @@ flutter:
     - assets/ships/
     - assets/world/
     - assets/theater/
+    - assets/theater/regions/
   fonts:
+    - family: JosefinSans
+      fonts:
+        - asset: assets/fonts/JosefinSans.ttf
     - family: Barlow
       fonts:
         - asset: assets/fonts/Barlow-Regular.ttf

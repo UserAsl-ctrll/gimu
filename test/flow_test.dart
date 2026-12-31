@@ -1,9 +1,14 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gimu/campaign/bases.dart';
+import 'package:gimu/campaign/war.dart';
 import 'package:gimu/main.dart';
 import 'package:gimu/sim/battle.dart';
+import 'package:gimu/sim/scenario.dart';
 import 'package:gimu/sim/specs.dart';
 import 'package:gimu/ui/battle_screen.dart';
+import 'package:gimu/ui/war_screen.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Recorre la campaña completa por la interfaz. También caza desbordes de diseño.
@@ -13,6 +18,7 @@ void main() {
     for (final (family, files) in [
       ('Barlow', ['Barlow-Regular', 'Barlow-SemiBold']),
       ('BarlowCondensed', ['BarlowCondensed-Medium', 'BarlowCondensed-Bold']),
+      ('JosefinSans', ['JosefinSans']),
     ]) {
       final l = FontLoader(family);
       for (final f in files) {
@@ -31,6 +37,7 @@ void main() {
       addTearDown(t.view.reset);
 
       Future<void> tap(String text) async {
+        expect(find.text(text), findsWidgets);
         final f = find.text(text).first;
         await t.ensureVisible(f);
         await t.pump();
@@ -38,12 +45,21 @@ void main() {
         await t.pump(const Duration(milliseconds: 300));
       }
 
-      BattleScreenState battle() => t.state<BattleScreenState>(find.byType(BattleScreen));
+      Future<void> until(Finder f) async {
+        for (var i = 0; i < 100 && f.evaluate().isEmpty; i++) {
+          await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+          await t.pump(const Duration(milliseconds: 50));
+        }
+        expect(f, findsWidgets);
+      }
+
+      WarScreenState map() => t.state<WarScreenState>(find.byType(WarScreen));
 
       Future<void> fight(Outcome o) async {
-        await tap('Zarpar');
-        final s = battle();
-        // Abre la ficha de cada unidad propia y enemiga en sus tres pestañas.
+        await until(find.text('A sus puestos'));
+        await tap('A sus puestos');
+        final s = t.state<BattleScreenState>(find.byType(BattleScreen));
+        // Abre la ficha de cada unidad propia y enemiga en todas sus pestañas.
         for (final u in [...s.battle.ships, ...s.battle.sites]) {
           s.sel.inspected = u;
           s.changed();
@@ -65,6 +81,24 @@ void main() {
         }
       }
 
+      /// Pone a la flota frente a la base y pulsa el botón de atacar de su ficha.
+      Future<void> attack(String id) async {
+        final s = map(), w = s.war;
+        for (final g in w.groups) {
+          g
+            ..pos = w.map.lonLat(57.3, 25.0)
+            ..rest = 9999;
+        }
+        w
+          ..pos = w.dock(id)
+          ..docked = null;
+        s.select(w.bases[id]);
+        await t.pump(const Duration(milliseconds: 100));
+        await tap('Atacar ${w.bases[id]!.def.name}');
+        await until(find.text('Entrar en combate'));
+        await tap('Entrar en combate');
+      }
+
       await t.runAsync(() async {
         await t.pumpWidget(const GimuApp());
         for (var i = 0; i < 100 && find.text('Tomar el mando').evaluate().isEmpty; i++) {
@@ -73,23 +107,74 @@ void main() {
         }
       });
       await tap('Tomar el mando');
-      await tap('Abrir la carta del Estrecho');
-      await tap('Socorrer al mercante');
-      await tap('Preparar la flota');
-      await tap('Hacerse a la mar');
+      await tap('Abrir el mapa del Estrecho');
+      await tap('Mantener el rumbo');
+      await tap('Seguir');
+      await tap('Tomar el mando'); // ayuda del mapa
+
+      // Mapa: fichas de todas las bases y grupos, zoom y órdenes.
+      final s = map(), w = s.war;
+      for (final g in w.groups) {
+        g
+          ..sight = Sight(g.pos, w.hours, firm: g.id.isEven)
+          ..known = g.id.isEven;
+      }
+      for (final o in [...w.bases.values, ...w.groups]) {
+        s.select(o);
+        await t.pump(const Duration(milliseconds: 100));
+        expect(find.byTooltip('Cerrar ficha'), findsOneWidget);
+      }
+      s.select(null);
+      for (final k in [8.0, 0.01, 3.0]) {
+        s.view.zoomBy(k, const Offset(20, 30));
+        await t.pump(const Duration(milliseconds: 100));
+        final a = s.view.toMap(Offset.zero), b = s.view.toMap(size.bottomRight(Offset.zero));
+        expect(a.x > -0.01 && a.y > -0.01 && b.x < w.map.size.x + 0.01 && b.y < w.map.size.y + 0.01, isTrue, reason: 'fuera de la carta');
+      }
+      await tap('Radar en silencio');
+      expect(w.radar, isTrue);
+      await tap('Reconocer');
+      await tap('Reconocer');
+      await tap('Enviar grano a Dubái');
+      expect(w.convoys, isNotEmpty);
+
+      // Los tres encuentros en la mar caben y se resuelven.
+      for (final (k, button) in [
+        (Contact(ContactKind.group, group: w.groups.first, foes: [...w.groups.first.ships]), 'Dejarlos pasar'),
+        (Contact(ContactKind.convoy, convoy: Convoy(90, Owner.vorn, 'larak', w.pos)), 'Apresarlo'),
+        (
+          Contact(
+            ContactKind.convoy,
+            convoy: Convoy(91, Owner.vorn, 'jasab', w.pos, escort: 2),
+            foes: [Foe('corvette', 'E'), Foe('corvette', 'F')],
+          ),
+          'Dejarlos pasar',
+        ),
+      ]) {
+        w.contact = k;
+        await until(find.text(button));
+        await tap(button);
+        expect(w.contact, isNull);
+      }
+
+      await attack('jasab');
       await fight(Outcome.defeat);
-      await tap('Repetir la operación');
-      await tap('Hacerse a la mar');
+      await tap('Volver a antes del combate');
+      await attack('jasab');
       await fight(Outcome.victory);
       await tap('Continuar');
       await tap('Tratarlo como a un náufrago');
-      await tap('Preparar la flota');
-      await tap('Hacerse a la mar');
-      await fight(Outcome.victory);
-      await tap('Continuar');
+      await tap('Seguir');
+      await tap('Entrar en Jasab');
+      if (find.text('Barco').evaluate().isEmpty) await t.drag(find.byType(ListView), const Offset(0, -300));
+      await t.pump();
+      for (final tab in ['Barco', 'Historia', 'Pertrechos']) {
+        await tap(tab);
+      }
+      await tap('Volver al mapa');
+      await attack('bandar');
       await tap('Negarte por escrito');
-      await tap('Preparar la flota');
-      await tap('Hacerse a la mar');
+      await tap('Seguir');
       await fight(Outcome.victory);
       await tap('Continuar');
       expect(find.text('Volver al inicio'), findsOneWidget);

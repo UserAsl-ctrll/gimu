@@ -5,98 +5,36 @@ import 'package:gimu/sim/specs.dart';
 import 'package:gimu/sim/units.dart';
 import 'package:gimu/sim/v2.dart';
 
-List<Ship> fleet() => [
-  Ship(id: 'a', name: 'Albor', cls: carrier, pos: V2.zero),
-  Ship(id: 'c', name: 'Centinela', cls: destroyer, pos: V2.zero, trait: Trait.shield, radarOn: true),
-  Ship(id: 'm', name: 'Marea', cls: frigate, pos: V2.zero, trait: Trait.hunter),
-];
+import 'support.dart';
 
-/// Jugador automático razonable: avanza agrupado, dispara a lo que ve y desembarca.
-Battle autoplay(int op, int seed, {bool passive = false}) {
-  final f = fleet();
-  final b = buildScenario(op, f, const ScenarioFlags(), seed: seed);
-  final goal = switch (op) {
-    0 => const V2(6300, 3000),
-    1 => const V2(5000, 3300),
-    _ => const V2(5800, 3300),
-  };
-  for (var t = 0; t < 1500 && b.outcome == Outcome.ongoing; t++) {
-    b.advance(1);
-    if (passive) continue;
-    for (final s in f.where((s) => s.alive)) {
-      if (b.missiles.any((m) => m.side == Side.vorn && m.target == s && m.pos.dist(s.pos) < 700)) b.useDecoys(s);
-      final seen = b.fleet(Side.vorn).where((e) => b.sees(Side.auria, e)).toList()
-        ..sort((x, y) => x.pos.dist(s.pos).compareTo(y.pos.dist(s.pos)));
-      final sites = b.sites.where((e) => e.alive && e.kind != SiteKind.port).toList()
-        ..sort((x, y) => x.pos.dist(s.pos).compareTo(y.pos.dist(s.pos)));
-      final Unit? target = seen.firstOrNull ?? sites.firstOrNull;
-      if (target != null) {
-        if (b.missiles.where((m) => m.side == Side.auria && m.target == target).length < 4) b.fireSalvo(s, target, target is Site ? 3 : 4);
-        if (s.cls.id == 'carrier' && t % 12 == 0) b.launch(s, FlightTask.strike, target.pos, target: target);
-      } else if (s.cls.id == 'carrier' && t % 40 == 0) {
-        b.launch(s, FlightTask.patrol, s.pos + const V2(2500, 0));
-      }
-      if (t % 10 == 0) {
-        final lead = b.fleet(Side.auria).first.pos;
-        final off = switch (s.id) {
-          'a' => V2.zero,
-          'c' => const V2(350, -150),
-          _ => const V2(450, 200),
-        };
-        final step = s.id == 'a' ? s.pos.toward(op == 2 && b.batteriesDown ? const V2(6500, 3150) : goal, 700) : lead + off;
-        b.orderMove(s, step);
-      }
-    }
-    if (op == 2 && b.cannotLand == null) b.landingOrdered = true;
-  }
-  return b;
-}
-
-/// Novato: radar siempre encendido, sin aviones ni señuelos y reacciona cada 8 s.
-Battle novice(int op, int seed) {
-  final f = fleet();
-  final b = buildScenario(op, f, const ScenarioFlags(), seed: seed);
-  for (final s in f) {
-    s.radarOn = true;
-    b.orderMove(s, s.pos + const V2(3500, 0));
-  }
-  for (var t = 0; t < 1200 && b.outcome == Outcome.ongoing; t += 8) {
-    b.advance(8);
-    final seen = b.fleet(Side.vorn).where((e) => b.sees(Side.auria, e)).firstOrNull;
-    if (seen != null) b.fireTogether(seen, {f[1]: 4, f[2]: 4});
-    if (t > 200 && t % 80 == 0) {
-      for (final s in f.where((s) => s.alive)) {
-        b.orderMove(s, (seen?.pos ?? const V2(6000, 3000)) + (s.id == 'a' ? const V2(-1200, 0) : V2.zero));
-      }
-    }
-  }
-  return b;
-}
+Battle battle(String id, int seed, {bool alerted = false, double supply = 80}) => buildBattle(
+  engagement(id, alerted: alerted, supply: supply),
+  fleet(),
+  theater.field,
+  seed: seed,
+);
 
 void main() {
-  test('un novato puede con la primera operación', () {
-    final r = [for (var s = 0; s < 40; s++) novice(0, s).outcome];
+  test('un novato puede con el primer combate', () {
+    final r = [for (var s = 0; s < 40; s++) (battle('mar', s)..let(novice)).outcome];
+    final wins = r.where((o) => o == Outcome.victory).length;
     // ignore: avoid_print
-    print(
-      'novato op0: ${r.where((o) => o == Outcome.victory).length}/40 victorias, ${r.where((o) => o == Outcome.defeat).length} derrotas',
-    );
-    expect(r.where((o) => o == Outcome.victory).length, greaterThan(26));
+    print('novato, primer combate: $wins/40 victorias, ${r.where((o) => o == Outcome.defeat).length} derrotas');
+    expect(wins, greaterThan(26));
   });
 
   test('misma semilla, mismo resultado', () {
-    final a = autoplay(0, 5), b = autoplay(0, 5);
+    final a = battle('mar', 5)..let(autoplay), b = battle('mar', 5)..let(autoplay);
     expect(a.time, b.time);
     expect(a.ships.map((s) => s.hull), b.ships.map((s) => s.hull));
   });
 
-  test('las tres operaciones se pueden ganar y no son un paseo', () {
-    final result = <(int, double)>[];
-    for (var op = 0; op < 3; op++) {
-      var wins = 0, losses = 0;
+  for (final (id, least) in [('mar', 12), ('jasab', 11), ('larak', 11), ('abumusa', 11), ('bandar', 6)]) {
+    test('$id se puede ganar y no es un paseo', () {
+      var wins = 0, losses = 0, dmg = 0.0;
       final times = <int>[];
-      var dmg = 0.0;
       for (var seed = 0; seed < 20; seed++) {
-        final b = autoplay(op, seed);
+        final b = battle(id, seed, alerted: seed.isOdd)..let(autoplay);
         if (b.outcome == Outcome.victory) wins++;
         times.add(b.time.round());
         final own = b.ships.where((s) => s.side == Side.auria);
@@ -105,21 +43,45 @@ void main() {
       }
       times.sort();
       // ignore: avoid_print
-      print(
-        'op$op victorias $wins/20, barcos perdidos $losses/60, daño medio ${(dmg / 20 * 100).round()} %, mediana ${times[10]} s, máx ${times.last}',
-      );
-      result.add((wins, dmg));
-    }
-    for (final (op, (wins, dmg)) in result.indexed) {
-      expect(wins, greaterThan(op == 2 ? 6 : 12), reason: 'op $op');
-      expect(dmg, greaterThan(0.4), reason: 'op $op sin riesgo');
+      print('$id: $wins/20, barcos perdidos $losses/60, daño ${(dmg / 20 * 100).round()} %, mediana ${times[10]} s, máx ${times.last}');
+      expect(wins, greaterThan(least));
+      expect(dmg, greaterThan(0.4), reason: 'sin riesgo');
+    });
+  }
+
+  test('todo combate empieza con los barcos en el agua, comunicados y fuera de alcance', () {
+    for (final r in theater.regions.values) {
+      for (var k = 0; k < 12; k++) {
+        final own = fleet();
+        final b = buildBattle(
+          Engagement(
+            region: r,
+            foes: [Foe('raider', 'R'), Foe('corvette', 'C'), Foe('corvette', 'D')],
+            place: r.sites.isEmpty ? null : r.id,
+            approach: k * 0.5236,
+          ),
+          own,
+          theater.field,
+          seed: k,
+        );
+        for (final s in b.ships) {
+          expect(b.terrain.navigable(s.pos), isTrue, reason: '${r.id} ${s.name}');
+          expect(b.terrain.path(own.first.pos, s.pos), isNotEmpty, reason: '${r.id} ${s.name}');
+        }
+        for (final e in b.fleet(Side.vorn)) {
+          expect(e.pos.dist(own.first.pos), greaterThan(2800), reason: r.id);
+        }
+        if (b.port case final p?) {
+          expect(b.terrain.nearestSea(p.pos).dist(p.pos), lessThan(Battle.landingRange - 100), reason: 'se puede desembarcar en ${r.id}');
+        }
+      }
     }
   });
 
   test('un radar encendido se oye; en silencio, no', () {
     final a = Ship(id: 'c', name: 'C', cls: destroyer, pos: const V2(1000, 1000));
     final e = Ship(id: 'e', name: 'E', cls: raider, pos: const V2(5500, 1000));
-    final b = Battle(size: const V2(9000, 6000), islands: [], ships: [a, e], sites: [], objectives: [Objective('x', (_) => false)]);
+    final b = Battle(size: const V2(9000, 6000), ships: [a, e], sites: [], objectives: [Objective('x', (_) => false)]);
     b.advance(1);
     expect(b.trackOf(Side.vorn, a), isNull);
     b.setRadar(a, true);
@@ -127,31 +89,32 @@ void main() {
     expect(b.trackOf(Side.vorn, a)?.firm, isFalse);
   });
 
-  test('ningún barco acaba en tierra y se rodean las islas', () {
-    final f = fleet();
-    final b = buildScenario(2, f, const ScenarioFlags());
-    b.ships.removeWhere((s) => s.side == Side.vorn);
-    for (final s in b.sites) {
-      s.hull = 0;
-    }
-    f[2].pos = const V2(5000, 2200);
-    b.orderMove(f[2], const V2(8200, 2200));
-    for (var i = 0; i < 400; i++) {
-      b.advance(1);
-      for (final isl in b.islands) {
-        for (final (c, r) in isl.blocks) {
-          expect(f[2].pos.dist(isl.pos + c), greaterThan(r));
+  test('ningún barco pisa tierra y se rodea la costa', () {
+    for (final id in ['jasab', 'bandar', 'larak', 'abumusa']) {
+      final b = battle(id, 3);
+      b.ships.removeWhere((s) => s.side == Side.vorn);
+      b.objectives.add(Objective('x', (_) => false));
+      for (final s in b.sites) {
+        s.hull = 0;
+      }
+      final own = b.ships.toList(), goal = b.terrain.nearestSea(b.port!.pos);
+      for (final s in own) {
+        b.orderMove(s, goal);
+      }
+      for (var i = 0; i < 500; i++) {
+        b.advance(1);
+        for (final s in own) {
+          expect(b.terrain.isLand(s.pos), isFalse, reason: '$id ${s.name} $i');
         }
       }
+      expect(own.map((s) => s.pos.dist(goal)).reduce((a, b) => a < b ? a : b), lessThan(250), reason: id);
     }
-    expect(f[2].pos.dist(const V2(8200, 2200)), lessThan(120));
   });
 
   test('sin depósito las baterías no se recargan', () {
     final s = [Site(SiteKind.battery, 'b', V2.zero), Site(SiteKind.depot, 'd', const V2(100, 0))];
     final b = Battle(
       size: const V2(9000, 6000),
-      islands: [],
       ships: [Ship(id: 'c', name: 'C', cls: destroyer, pos: const V2(8000, 5000))],
       sites: s,
       objectives: [Objective('x', (_) => false)],
@@ -162,4 +125,8 @@ void main() {
     b.advance(65);
     expect(s[0].missiles, 2);
   });
+}
+
+extension on Battle {
+  void let(void Function(Battle) f) => f(this);
 }

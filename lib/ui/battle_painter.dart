@@ -60,12 +60,12 @@ class BattlePainter extends CustomPainter {
     canvas.scale(z);
     canvas.translate(-cam.center.x, -cam.center.y);
     _wakes(canvas);
-    for (final i in battle.islands) {
-      final im = img[i.image];
+    if (battle.ground case final g?) {
+      final im = img[g];
       canvas.drawImageRect(
         im,
         Rect.fromLTWH(0, 0, im.width.toDouble(), im.height.toDouble()),
-        Rect.fromCenter(center: Offset(i.pos.x, i.pos.y), width: i.size.x, height: i.size.y),
+        Rect.fromLTWH(0, 0, battle.size.x, battle.size.y),
         _sprite,
       );
     }
@@ -133,7 +133,7 @@ class BattlePainter extends CustomPainter {
         ..shader = ui.Gradient.radial(
           size.center(Offset.zero),
           size.longestSide * 0.62,
-          const [Color(0x00081B26), Color(0x00081B26), Color(0x99061722)],
+          const [Color(0x000D1233), Color(0x000D1233), Color(0x99080B22)],
           const [0, 0.55, 1],
         ),
     );
@@ -145,7 +145,7 @@ class BattlePainter extends CustomPainter {
       ..addRect(Offset.zero & cam.view)
       ..addRect(r)
       ..fillType = PathFillType.evenOdd;
-    canvas.drawPath(p, Paint()..color = const Color(0x88061722));
+    canvas.drawPath(p, Paint()..color = const Color(0x88080B22));
     canvas.drawRect(r, _stroke(C.line, 1));
   }
 
@@ -356,8 +356,8 @@ class BattlePainter extends CustomPainter {
           color: c,
           fontSize: size,
           shadows: const [
-            Shadow(color: Color(0xDD061722), blurRadius: 4),
-            Shadow(color: Color(0xDD061722), blurRadius: 2),
+            Shadow(color: Color(0xDD080B22), blurRadius: 4),
+            Shadow(color: Color(0xDD080B22), blurRadius: 2),
           ],
         ),
       ),
@@ -381,7 +381,7 @@ class BattlePainter extends CustomPainter {
       canvas.drawRect(Rect.fromCenter(center: o, width: r * 2, height: r * 2), _stroke(c.withValues(alpha: on ? 1 : 0.65), on ? 2.4 : 1.3));
       if (s.health < 1) {
         final b = Rect.fromLTWH(o.dx - r, o.dy + r + 3, r * 2, 3);
-        canvas.drawRect(b, Paint()..color = const Color(0x99061722));
+        canvas.drawRect(b, Paint()..color = const Color(0x99080B22));
         canvas.drawRect(Rect.fromLTWH(b.left, b.top, b.width * s.health, 3), Paint()..color = c);
       }
       if (cam.zoom > 0.16 || on) _text(canvas, s.kind.label, o - Offset(0, r + 10), c, 14, bold: on);
@@ -399,7 +399,7 @@ class BattlePainter extends CustomPainter {
       final c = own ? C.ally : C.alert;
       _text(canvas, own ? s.name : s.cls.type.split(' ').first, Offset(o.dx, y), c, 14, bold: true);
       final b = Rect.fromCenter(center: Offset(o.dx, y + 11), width: 40, height: 3.5);
-      canvas.drawRect(b, Paint()..color = const Color(0xAA061722));
+      canvas.drawRect(b, Paint()..color = const Color(0xAA080B22));
       canvas.drawRect(Rect.fromLTWH(b.left, b.top, b.width * s.health, b.height), Paint()..color = own ? healthColor(s.health) : C.alert);
       if (own && s.radarOn) {
         // Pulso: recuerda que estás emitiendo.
@@ -419,7 +419,7 @@ class BattlePainter extends CustomPainter {
       _dashed(canvas, o, r, C.alert.withValues(alpha: 0.75 * fade), w: 1.5);
       final d = Path()
         ..addPolygon([o + const Offset(0, -9), o + const Offset(9, 0), o + const Offset(0, 9), o + const Offset(-9, 0)], true);
-      canvas.drawPath(d, Paint()..color = const Color(0xAA061722));
+      canvas.drawPath(d, Paint()..color = const Color(0xAA080B22));
       canvas.drawPath(d, _stroke(sel.inspected == u ? C.yellow : C.alert, 1.8));
       _text(canvas, tr.identified ? (u as Ship).cls.type.split(' ').first : '¿?', o + const Offset(0, 20), C.alert, 14, bold: true);
     });

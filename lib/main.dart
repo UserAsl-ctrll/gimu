@@ -1,14 +1,19 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'campaign/campaign.dart';
-import 'campaign/story.dart';
+import 'campaign/war.dart';
 import 'sim/battle.dart';
+import 'sim/theater.dart';
 import 'ui/battle_screen.dart';
 import 'ui/campaign_screens.dart';
 import 'ui/images.dart';
 import 'ui/theme.dart';
+import 'ui/war_screen.dart';
 
 void main() {
   setUrlStrategy(null); // un juego no necesita tocar la URL
@@ -24,15 +29,15 @@ class GimuApp extends StatelessWidget {
       MaterialApp(title: 'GIMU', debugShowCheckedModeBanner: false, theme: theme(), home: const GameFlow());
 }
 
-enum _Stage { title, intro, story, port, battle, report, ending }
+enum _Stage { title, intro, story, war, port, battle, report, ending }
 
 /// Guarda la partida en el dispositivo. Si no hay almacenamiento, se juega igual.
 class SaveStore {
   static const _key = 'gimu.campaign';
 
-  static Future<Campaign?> load() async {
+  static Future<Campaign?> load(Theater map) async {
     try {
-      return Campaign.decode((await SharedPreferences.getInstance()).getString(_key));
+      return Campaign.decode(map, (await SharedPreferences.getInstance()).getString(_key));
     } catch (_) {
       return null;
     }
@@ -46,7 +51,7 @@ class SaveStore {
   }
 }
 
-/// Recorrido: título → escena y decisión → puerto → combate → informe → … → final.
+/// Recorrido: título → escena y decisión → mapa ⇄ puerto, combate e informe → final.
 class GameFlow extends StatefulWidget {
   const GameFlow({super.key});
 
@@ -58,13 +63,16 @@ class _GameFlowState extends State<GameFlow> {
   GameImages? _images;
   double _progress = 0;
   Campaign? _saved;
-  Campaign _c = Campaign();
+  late final Theater _map;
+  late Campaign _c;
   _Stage _stage = _Stage.title;
   Report? _report;
-  int _reportOp = 0;
+  int _chapter = 0;
+  Contact? _contact;
+  Battle? _battle;
 
-  /// Partida justo antes de zarpar, para poder repetir una operación perdida.
-  String? _beforeSailing;
+  /// Partida justo antes del combate, para poder repetirlo si se pierde.
+  String? _beforeFight;
 
   @override
   void initState() {
@@ -73,7 +81,8 @@ class _GameFlowState extends State<GameFlow> {
   }
 
   Future<void> _load() async {
-    final saved = await SaveStore.load();
+    _map = Theater(jsonDecode(await rootBundle.loadString(Theater.asset)));
+    final saved = await SaveStore.load(_map);
     final images = await GameImages.load((p) {
       if (mounted) setState(() => _progress = p);
     });
@@ -86,14 +95,29 @@ class _GameFlowState extends State<GameFlow> {
 
   void _go(_Stage s) {
     SaveStore.save(_c);
-    setState(() => _stage = s);
+    setState(() {
+      _stage = s;
+      if (s == _Stage.story) _chapter = _c.chapter!;
+    });
   }
 
-  _Stage get _resume => _c.finished || _c.over ? _Stage.ending : (_c.decided ? _Stage.port : _Stage.story);
+  _Stage get _resume => _c.finished ? _Stage.ending : (_c.chapter != null ? _Stage.story : _Stage.war);
+
+  /// Del mapa al combate, pasando por la decisión que toque.
+  Future<void> _fight(Contact k) async {
+    _contact = k;
+    if (_c.chapter != null) return _go(_Stage.story);
+    _beforeFight = _c.encode();
+    final b = _c.startBattle(k);
+    await _images!.loadGround(b.ground!);
+    if (!mounted) return;
+    _battle = b;
+    _go(_Stage.battle);
+  }
 
   void _end(Battle b) {
-    _reportOp = _c.op;
-    _report = _c.finish(b);
+    _report = _c.finish(_contact!, b);
+    _contact = null;
     _go(_Stage.report);
   }
 
@@ -125,37 +149,48 @@ class _GameFlowState extends State<GameFlow> {
                 _go(_resume);
               },
         onNew: () {
-          _c = Campaign();
+          _c = Campaign(_map);
           _go(_Stage.intro);
         },
       ),
       _Stage.intro => IntroScreen(onDone: () => _go(_Stage.story)),
-      _Stage.story => StoryScreen(key: ValueKey(_c.op), campaign: _c, onDone: () => _go(_Stage.port)),
+      _Stage.story => StoryScreen(
+        key: ValueKey(_chapter),
+        campaign: _c,
+        chapter: _chapter,
+        onDone: () => _contact == null ? _go(_resume) : _fight(_contact!),
+      ),
+      _Stage.war => WarScreen(
+        campaign: _c,
+        images: _images!,
+        onPort: () => _go(_Stage.port),
+        onFight: _fight,
+        onChapter: () => _go(_resume),
+        onSave: () => SaveStore.save(_c),
+      ),
       _Stage.port => PortScreen(
         campaign: _c,
         onSail: () {
-          _beforeSailing = _c.encode();
-          _go(_Stage.battle);
+          _c.leavePort();
+          _go(_resume);
         },
         onChanged: () => SaveStore.save(_c),
       ),
-      _Stage.battle => BattleScreen(campaign: _c, images: _images!, onEnd: _end),
+      _Stage.battle => BattleScreen(campaign: _c, battle: _battle!, brief: _c.briefOf(_contact!), images: _images!, onEnd: _end),
       _Stage.report => ReportScreen(
         campaign: _c,
         report: _report!,
-        opName: operations[_reportOp].name,
-        after: operations[_reportOp].after,
         onDone: () => _go(_resume),
-        onRetry: _beforeSailing == null || _report!.outcome != Outcome.defeat
+        onRetry: _beforeFight == null || _report!.outcome != Outcome.defeat
             ? null
             : () {
-                _c = Campaign.decode(_beforeSailing)!;
-                _go(_Stage.port);
+                _c = Campaign.decode(_map, _beforeFight)!;
+                _go(_resume);
               },
       ),
       _Stage.ending => EndingScreen(
         campaign: _c,
-        ending: _c.over ? defeatText : _c.ending,
+        ending: _c.ending,
         onDone: () {
           SaveStore.save(null);
           setState(() {

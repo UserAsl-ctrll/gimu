@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../campaign/campaign.dart';
 import '../campaign/story.dart';
 import '../sim/battle.dart';
+import '../sim/theater.dart';
 import 'ship_plate.dart';
 import 'theme.dart';
 import 'unit_card.dart';
@@ -66,7 +67,7 @@ class TitleScreen extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.bottomLeft,
                     end: Alignment.topRight,
-                    colors: [Color(0xF2061722), Color(0x99061722), Color(0x00061722)],
+                    colors: [Color(0xF2080B22), Color(0x99080B22), Color(0x00080B22)],
                     stops: [0.1, 0.42, 0.72],
                   ),
                 ),
@@ -153,95 +154,56 @@ class IntroScreen extends StatelessWidget {
           child: Text(l, style: T.body.copyWith(color: C.ink, fontSize: 19)),
         ),
       const SizedBox(height: 6),
-      Btn('Abrir la carta del Estrecho', onPaper: true, filled: true, onTap: onDone),
+      Btn('Abrir el mapa del Estrecho', onPaper: true, filled: true, onTap: onDone),
     ],
   );
 }
 
-/// Carta del Estrecho: dónde estás y qué viene después.
-class ChartStrip extends StatelessWidget {
-  const ChartStrip(this.op, {super.key});
-  final int op;
+/// Franja del mapa con el lugar donde ocurre la escena.
+class MapStrip extends StatelessWidget {
+  const MapStrip(this.map, this.chapter, {super.key});
+  final Theater map;
+  final Chapter chapter;
+
+  static const _zoom = 0.5;
 
   @override
-  Widget build(BuildContext context) => AspectRatio(
-    aspectRatio: 2.5,
+  Widget build(BuildContext context) => SizedBox(
+    height: 190,
     child: LayoutBuilder(
-      builder: (_, c) {
-        final w = c.maxWidth, h = c.maxHeight;
-        Widget isle(String n, double x, double y, double s) =>
-            Positioned(left: w * (x - s / 2), top: h * y - w * s * 0.36, width: w * s, child: Image.asset('assets/world/$n.webp'));
+      builder: (_, box) {
+        final p = map.lonLat(chapter.lon, chapter.lat);
+        final w = map.size.x * _zoom, h = map.size.y * _zoom;
+        final left = (box.maxWidth / 2 - p.x * _zoom).clamp(box.maxWidth - w, 0.0), top = (95 - p.y * _zoom).clamp(190 - h, 0.0);
         return ClipRect(
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              image: DecorationImage(image: AssetImage('assets/world/sea.webp'), repeat: ImageRepeat.repeat, scale: 3),
-            ),
-            child: Stack(
-              children: [
-                isle('islet1', 0.30, 0.34, 0.12),
-                isle('islet2', 0.36, 0.82, 0.10),
-                isle('talos', 0.53, 0.40, 0.21),
-                isle('islet1', 0.60, 0.88, 0.09),
-                isle('kessar', 0.83, 0.42, 0.33),
-                Positioned.fill(child: CustomPaint(painter: _Route(op))),
-              ],
-            ),
+          child: Stack(
+            children: [
+              Positioned(
+                left: left,
+                top: top,
+                width: w,
+                height: h,
+                child: Image.asset(map.image, fit: BoxFit.fill, filterQuality: FilterQuality.medium),
+              ),
+              Positioned(
+                left: left + p.x * _zoom - 13,
+                top: top + p.y * _zoom - 13,
+                child: Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: C.vorn,
+                    border: Border.all(color: C.land, width: 3),
+                  ),
+                ),
+              ),
+            ],
           ),
         );
       },
     ),
   );
-}
-
-class _Route extends CustomPainter {
-  _Route(this.op);
-  final int op;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final pts = [
-      Offset(size.width * 0.03, size.height * 0.7),
-      for (final o in operations) Offset(o.x * size.width, o.y * size.height + size.height * 0.18),
-    ];
-    final line = Paint()
-      ..color = C.foam
-      ..strokeWidth = 2;
-    for (var i = 1; i < pts.length; i++) {
-      final done = i <= op + 1;
-      final d = pts[i] - pts[i - 1], n = (d.distance / 12).ceil();
-      for (var k = 0; k < n; k++) {
-        if (!done && k.isOdd) continue;
-        canvas.drawLine(
-          pts[i - 1] + d * (k / n),
-          pts[i - 1] + d * ((k + 0.75) / n),
-          line..color = C.foam.withValues(alpha: done ? 0.95 : 0.5),
-        );
-      }
-    }
-    for (var i = 0; i < operations.length; i++) {
-      final now = i == op, o = pts[i + 1];
-      canvas.drawCircle(o, now ? 10 : 7, Paint()..color = now ? C.red : (i < op ? C.good : C.seaDark));
-      canvas.drawCircle(
-        o,
-        now ? 10 : 7,
-        Paint()
-          ..color = C.foam
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
-      );
-      final t = TextPainter(
-        text: TextSpan(
-          text: operations[i].name,
-          style: T.strong.copyWith(color: C.foam, shadows: const [Shadow(blurRadius: 5), Shadow(blurRadius: 3)]),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      t.paint(canvas, Offset((o.dx - t.width / 2).clamp(4, size.width - t.width - 4), o.dy + 34 > size.height ? o.dy - 32 : o.dy + 12));
-    }
-  }
-
-  @override
-  bool shouldRepaint(_Route old) => old.op != op;
 }
 
 /// Medidores de la campaña.
@@ -269,10 +231,11 @@ class Standing extends StatelessWidget {
   );
 }
 
-/// Escena y decisión antes de cada operación.
+/// Escena y decisión de un capítulo.
 class StoryScreen extends StatefulWidget {
-  const StoryScreen({super.key, required this.campaign, required this.onDone});
+  const StoryScreen({super.key, required this.campaign, required this.chapter, required this.onDone});
   final Campaign campaign;
+  final int chapter;
   final VoidCallback onDone;
 
   @override
@@ -284,14 +247,14 @@ class _StoryScreenState extends State<StoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final op = operations[widget.campaign.op];
+    final op = chapters[widget.chapter];
     return PaperPage(
       maxWidth: 760,
       children: [
-        ChartStrip(widget.campaign.op),
+        MapStrip(widget.campaign.war.map, op),
         const SizedBox(height: 16),
         Text(op.place, style: T.title.copyWith(color: C.ink)),
-        Text(op.date, style: T.label.copyWith(color: C.inkSoft)),
+        Text('Día ${widget.campaign.war.day} del bloqueo', style: T.label.copyWith(color: C.inkSoft)),
         const SizedBox(height: 14),
         if (_made == null) ...[
           for (final (who, what) in op.scene)
@@ -315,7 +278,7 @@ class _StoryScreenState extends State<StoryScreen> {
                 sub: c.effect,
                 onPaper: true,
                 onTap: () => setState(() {
-                  widget.campaign.choose(c);
+                  widget.campaign.choose(widget.chapter, c);
                   _made = c;
                 }),
               ),
@@ -325,7 +288,7 @@ class _StoryScreenState extends State<StoryScreen> {
           const SizedBox(height: 18),
           Standing(widget.campaign),
           const SizedBox(height: 20),
-          Btn('Preparar la flota', onPaper: true, filled: true, onTap: widget.onDone),
+          Btn('Seguir', onPaper: true, filled: true, onTap: widget.onDone),
         ],
       ],
     );
@@ -391,7 +354,7 @@ class _PortScreenState extends State<PortScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Operación ${operations[c.op].name}', style: T.h2.copyWith(color: C.foam)),
+        Text('Puerto de ${c.war.bases[c.war.docked]?.def.name ?? 'Fuyaira'}', style: T.h2.copyWith(color: C.foam)),
         const SizedBox(height: 6),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -494,9 +457,8 @@ class _PortScreenState extends State<PortScreen> {
               ),
             ),
         Text(
-          c.op == 0 && s.log.isEmpty
-              ? 'La flota sale con todo a bordo. Después de cada combate habrá que elegir qué reponer.'
-              : 'Los suministros dependen de la confianza del mando. Lo que no gastes se guarda.',
+          'Cada 12 horas el Ministerio envía ${c.shipment} suministros, según lo que confíe en ti. '
+          'Mientras la flota esté amarrada, el casco se repara solo un ${(Campaign.freeRepair * 100).round()} % por hora.',
           style: T.small.copyWith(color: C.inkSoft),
         ),
       ],
@@ -514,30 +476,24 @@ class _PortScreenState extends State<PortScreen> {
     child: Row(
       children: [
         Expanded(
-          child: Text('Suministros ${c.supplies}', style: T.h2.copyWith(color: C.yellow)),
+          child: Text(
+            'Suministros ${c.supplies}${c.dockHours > 0.5 ? '. Obras: ${c.dockHours.round()} h' : ''}',
+            style: T.h2.copyWith(color: C.yellow),
+          ),
         ),
-        Btn('Hacerse a la mar', filled: true, onTap: widget.onSail),
+        Btn('Volver al mapa', filled: true, onTap: widget.onSail),
       ],
     ),
   );
 }
 
 class ReportScreen extends StatelessWidget {
-  const ReportScreen({
-    super.key,
-    required this.campaign,
-    required this.report,
-    required this.opName,
-    required this.after,
-    required this.onDone,
-    this.onRetry,
-  });
+  const ReportScreen({super.key, required this.campaign, required this.report, required this.onDone, this.onRetry});
   final Campaign campaign;
   final Report report;
-  final String opName, after;
   final VoidCallback onDone;
 
-  /// Solo tras una derrota: vuelve al puerto como si no hubieras zarpado.
+  /// Solo tras una derrota: vuelve al mapa, justo antes del combate.
   final VoidCallback? onRetry;
 
   @override
@@ -548,12 +504,12 @@ class ReportScreen extends StatelessWidget {
       children: [
         Text(
           won
-              ? 'Operación $opName cumplida'
-              : (report.outcome == Outcome.retreat ? 'El Grupo Siete se retira' : 'Operación $opName fallida'),
+              ? '${report.brief.title}: victoria'
+              : (report.outcome == Outcome.retreat ? 'El Grupo Siete se retira' : '${report.brief.title}: derrota'),
           style: T.title.copyWith(color: won ? C.ink : C.red),
         ),
         const SizedBox(height: 12),
-        if (won) ...[Text(after, style: T.body.copyWith(color: C.ink, fontSize: 18)), const SizedBox(height: 16)],
+        if (won) ...[Text(report.brief.after, style: T.body.copyWith(color: C.ink, fontSize: 18)), const SizedBox(height: 16)],
         for (final (l, ok) in report.lines)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
@@ -571,10 +527,13 @@ class ReportScreen extends StatelessWidget {
         const SizedBox(height: 16),
         Standing(campaign),
         const SizedBox(height: 6),
-        Text('Mando ${d(report.mando)}   Pueblo ${d(report.pueblo)}', style: T.label.copyWith(color: C.inkSoft)),
+        Text(
+          'Mando ${d(report.mando)}   Pueblo ${d(report.pueblo)}   Suministros ${d(report.supplies)}',
+          style: T.label.copyWith(color: C.inkSoft),
+        ),
         const SizedBox(height: 18),
         if (onRetry != null) ...[
-          Btn('Repetir la operación', onPaper: true, filled: true, color: C.red, onTap: onRetry),
+          Btn('Volver a antes del combate', onPaper: true, filled: true, color: C.red, onTap: onRetry),
           const SizedBox(height: 8),
         ],
         Btn(onRetry == null ? 'Continuar' : 'Aceptar la derrota', onPaper: true, filled: onRetry == null, onTap: onDone),

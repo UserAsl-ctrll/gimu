@@ -22,12 +22,20 @@ class _Frame extends ChangeNotifier {
 }
 
 class BattleScreen extends StatefulWidget {
-  const BattleScreen({super.key, required this.campaign, required this.images, required this.onEnd, this.seed});
+  const BattleScreen({
+    super.key,
+    required this.campaign,
+    required this.battle,
+    required this.brief,
+    required this.images,
+    required this.onEnd,
+  });
 
   final Campaign campaign;
+  final Battle battle;
+  final Brief brief;
   final GameImages images;
   final void Function(Battle) onEnd;
-  final int? seed;
 
   @override
   State<BattleScreen> createState() => BattleScreenState();
@@ -35,7 +43,7 @@ class BattleScreen extends StatefulWidget {
 
 class BattleScreenState extends State<BattleScreen> with SingleTickerProviderStateMixin implements CardHost {
   @override
-  late final Battle battle = widget.campaign.startBattle(seed: widget.seed);
+  Battle get battle => widget.battle;
   @override
   Campaign get campaign => widget.campaign;
 
@@ -171,7 +179,7 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
     }
   }
 
-  /// Alterna entre ver todo el Estrecho y volver a la flota.
+  /// Alterna entre ver todo el campo y volver a la flota.
   void _overview() => setState(() {
     final fit = math.min(cam.view.width / battle.size.x, cam.view.height / battle.size.y);
     if (cam.zoom > fit * 1.3) {
@@ -341,7 +349,7 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
     label: tip ?? label,
     button: true,
     child: Material(
-      color: on ? C.foam : const Color(0xCC0B2331),
+      color: on ? C.foam : const Color(0xCC111740),
       borderRadius: BorderRadius.circular(3),
       child: InkWell(
         onTap: tap,
@@ -361,7 +369,7 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
   );
 
   Widget _objectives() => Container(
-    color: const Color(0xB30B2331),
+    color: const Color(0xB3111740),
     padding: const EdgeInsets.fromLTRB(10, 7, 12, 8),
     child: SingleChildScrollView(
       child: Column(
@@ -450,7 +458,7 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
     child: Opacity(
       opacity: tap == null ? 0.4 : 1,
       child: Material(
-        color: on ? C.foam : const Color(0xCC0B2331),
+        color: on ? C.foam : const Color(0xCC111740),
         borderRadius: BorderRadius.circular(3),
         child: InkWell(
           onTap: tap,
@@ -468,7 +476,7 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
 
   Widget _modal(List<Widget> children) => Positioned.fill(
     child: ColoredBox(
-      color: const Color(0x99061722),
+      color: const Color(0x99080B22),
       child: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -490,16 +498,16 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
   );
 
   Widget _briefingPanel() {
-    final op = operations[campaign.op];
+    final brief = widget.brief;
     Text p(String s) => Text(s, style: T.body.copyWith(color: C.ink));
     return _modal([
-      Text('Operación ${op.name}', style: T.title.copyWith(color: C.ink, fontSize: 34)),
+      Text(brief.title, style: T.title.copyWith(color: C.ink, fontSize: 34)),
       const SizedBox(height: 10),
-      p(op.briefing),
+      p(brief.orders),
       const SizedBox(height: 14),
       Text('Consejo del Estado Mayor', style: T.strong.copyWith(color: C.red)),
-      p(op.advice),
-      if (campaign.op == 0) ...[
+      p(brief.advice),
+      if (campaign.victories == 0) ...[
         const SizedBox(height: 14),
         Text('Cómo se manda', style: T.strong.copyWith(color: C.red)),
         p(
@@ -507,7 +515,7 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
         ),
       ],
       const SizedBox(height: 18),
-      Btn('Zarpar', onPaper: true, filled: true, color: C.red, onTap: () => _modalSpeed(to: 1)),
+      Btn('A sus puestos', onPaper: true, filled: true, color: C.red, onTap: () => _modalSpeed(to: 1)),
     ]);
   }
 
@@ -515,7 +523,7 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
     Text('¿Ordenar la retirada?', style: T.h2.copyWith(color: C.ink)),
     const SizedBox(height: 8),
     Text(
-      'Salvas los barcos que quedan, con sus daños. Pierdes confianza del mando y tendrás que repetir la operación.',
+      'Salvas los barcos que quedan, con sus daños. Pierdes confianza del mando y volvéis hacia puerto.',
       style: T.body.copyWith(color: C.ink),
     ),
     const SizedBox(height: 16),

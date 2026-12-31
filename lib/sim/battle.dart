@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'specs.dart';
+import 'terrain.dart';
 import 'units.dart';
 import 'v2.dart';
 
@@ -27,15 +28,26 @@ enum Outcome { ongoing, victory, defeat, retreat }
 /// Simulación completa de un combate. Sin dependencias de Flutter y
 /// determinista: misma semilla y mismas órdenes, mismo resultado.
 class Battle {
-  Battle({required this.size, required this.islands, required this.ships, required this.sites, required this.objectives, int seed = 1})
-    : rng = math.Random(seed);
+  Battle({
+    required this.size,
+    Terrain? terrain,
+    this.ground,
+    required this.ships,
+    required this.sites,
+    required this.objectives,
+    int seed = 1,
+  }) : terrain = terrain ?? Terrain.open(size),
+       rng = math.Random(seed);
 
   static const tick = 0.05;
   static const landingRange = 1150.0;
   static const landingTime = 45.0;
 
   final V2 size;
-  final List<Island> islands;
+  final Terrain terrain;
+
+  /// Imagen del terreno, si lo hay.
+  final String? ground;
   final List<Ship> ships;
   final List<Site> sites;
   final List<Objective> objectives;
@@ -80,7 +92,9 @@ class Battle {
   // ------------------------------------------------------------------ órdenes
 
   void orderMove(Ship s, V2 p) {
-    s.dest = _outOfLand(V2(p.x.clamp(80, size.x - 80), p.y.clamp(80, size.y - 80)), s);
+    final to = terrain.nearestSea(V2(p.x.clamp(80, size.x - 80), p.y.clamp(80, size.y - 80)));
+    s.route = terrain.path(s.pos, to);
+    s.dest = s.route.lastOrNull;
   }
 
   void setRadar(Ship s, bool on) => s.radarOn = on;
@@ -256,14 +270,7 @@ class Battle {
 
   // ----------------------------------------------------------------- detección
 
-  bool _los(V2 a, V2 b) {
-    for (final i in islands) {
-      for (final (c, r) in i.blocks) {
-        if (segmentDist(a, b, i.pos + c) < r * 0.72) return false;
-      }
-    }
-    return true;
-  }
+  bool _los(V2 a, V2 b) => terrain.sight(a, b);
 
   static double _signature(Ship s) => (0.66 + s.cls.length / 420) * (!s.radarOn && s.trait == Trait.hunter ? 0.75 : 1);
 
@@ -335,44 +342,12 @@ class Battle {
 
   // ---------------------------------------------------------------- navegación
 
-  V2 _outOfLand(V2 p, Ship s) {
-    final m = 60 + s.cls.length * 0.5;
-    for (var k = 0; k < 3; k++) {
-      for (final i in islands) {
-        for (final (c, r) in i.blocks) {
-          final o = i.pos + c, d = p.dist(o);
-          if (d < r + m) p = o + (d < 1 ? const V2(0, 1) : (p - o) * (1 / d)) * (r + m + 2);
-        }
-      }
+  /// Siguiente punto de la ruta; se salta los que ya no hacen falta.
+  V2 _waypoint(Ship s) {
+    while (s.route.length > 1 && (s.pos.dist(s.route.first) < 90 || terrain.clear(s.pos, s.route[1]))) {
+      s.route.removeAt(0);
     }
-    return p;
-  }
-
-  /// Rodea la tierra: apunta a la tangente del obstáculo más cercano en la ruta.
-  V2 _steer(Ship s, V2 goal) {
-    final m = 40 + s.cls.length * 0.45;
-    (V2, double)? block;
-    var best = double.infinity;
-    for (final i in islands) {
-      for (final (c, r) in i.blocks) {
-        final o = i.pos + c, d = s.pos.dist(o);
-        if (d - r < best && segmentDist(s.pos, goal, o) < r + m * 0.85 && (goal - s.pos).dot(o - s.pos) > 0) {
-          best = d - r;
-          block = (o, r + m);
-        }
-      }
-    }
-    if (block == null) return goal;
-    final (o, r) = block;
-    final to = o - s.pos, d = to.length;
-    if (d <= r) {
-      final out = (s.pos - o) * (1 / math.max(d, 1));
-      final side = angleDiff(to.angle, (goal - s.pos).angle) >= 0 ? 1 : -1;
-      return s.pos + out * 60 + V2(-to.y, to.x) * (side * 120 / math.max(d, 1));
-    }
-    final half = math.asin((r / d).clamp(0, 1));
-    final side = angleDiff(to.angle, (goal - s.pos).angle) >= 0 ? 1 : -1;
-    return s.pos + V2.polar(to.angle + side * (half + 0.04), math.sqrt(d * d - r * r) + 40);
+    return s.route.first;
   }
 
   void _navigate(Ship s, double dt) {
@@ -382,7 +357,7 @@ class Battle {
       if (left < 40) {
         s.dest = null;
       } else {
-        final diff = angleDiff(s.heading, (_steer(s, d) - s.pos).angle);
+        final diff = angleDiff(s.heading, (_waypoint(s) - s.pos).angle);
         final rate = s.cls.turn * (0.35 + 0.65 * s.speed / s.cls.speed) * dt * 2;
         s.heading += diff.clamp(-rate, rate);
         want = s.maxSpeed * (diff.abs() > 1.2 ? 0.55 : 1) * (left / 220).clamp(0.2, 1);
@@ -391,17 +366,17 @@ class Battle {
     final acc = s.cls.speed * 0.16 * dt;
     s.speed += (want - s.speed).clamp(-acc, acc);
     var p = s.pos + V2.polar(s.heading, s.speed * dt);
-    for (final i in islands) {
-      for (final (c, r) in i.blocks) {
-        final o = i.pos + c, d = p.dist(o);
-        if (d < r + 18) p = o + (p - o) * ((r + 18) / math.max(d, 1));
-      }
+    p = terrain.offshore(p, s.cls.speed * dt * 0.7);
+    if (terrain.isLand(p)) {
+      p = terrain.offshore(s.pos, s.cls.speed * dt);
+      s.speed *= 0.9;
     }
     for (final o in ships) {
       if (identical(o, s) || !o.alive) continue;
       final gap = (o.cls.length + s.cls.length) * 0.34, d = p.dist(o.pos);
       if (d < gap && d > 1) p = p + (p - o.pos) * ((gap - d) / d * 0.04);
     }
+    if (terrain.isLand(p)) p = s.pos;
     s.pos = V2(p.x.clamp(20, size.x - 20), p.y.clamp(20, size.y - 20));
   }
 
@@ -744,6 +719,23 @@ class Battle {
     }, extraCooldown: 16);
   }
 
+  /// Salida más próxima del campo por mar, sin pasar junto a [threat].
+  V2 _escape(Ship s, V2 threat) {
+    var best = s.pos, score = double.infinity;
+    for (var i = 0; i < 24; i++) {
+      final k = i % 6 / 5;
+      final p = switch (i ~/ 6) {
+        0 => V2(80 + k * (size.x - 160), 80),
+        1 => V2(80 + k * (size.x - 160), size.y - 80),
+        2 => V2(80, 80 + k * (size.y - 160)),
+        _ => V2(size.x - 80, 80 + k * (size.y - 160)),
+      };
+      final v = s.pos.dist(p) - 0.8 * threat.dist(p);
+      if (v < score && terrain.navigable(p) && terrain.path(s.pos, p).isNotEmpty) (best, score) = (p, v);
+    }
+    return best;
+  }
+
   void _think(Ship s, double dt) {
     s.aiCool -= dt;
     if (s.aiCool > 0) return;
@@ -771,6 +763,15 @@ class Battle {
     });
 
     if (near == null) {
+      if (s.fleeing && s.dest == null) orderMove(s, _escape(s, size * 0.5));
+      if (s.fleeing) return;
+      // En mar abierto nadie espera para siempre: acaban viniendo.
+      if (sites.isEmpty && time > 150) {
+        final foe = fleet(Side.auria).firstOrNull;
+        s.ambush = false;
+        if (foe != null && s.dest == null) orderMove(s, foe.pos + V2.polar(rng.nextDouble() * math.pi * 2, 900));
+        return;
+      }
       if (s.dest == null && s.patrol.isNotEmpty) {
         s.patrolIndex = (s.patrolIndex + 1) % s.patrol.length;
         orderMove(s, s.patrol[s.patrolIndex]);
@@ -781,12 +782,12 @@ class Battle {
     final away = (s.pos - tr.pos) * (1 / math.max(nd, 1));
 
     if (s.health < 0.3 || (s.asm == 0 && s.cls.id == 'corvette')) {
+      if (!s.fleeing || s.dest == null) orderMove(s, _escape(s, tr.pos));
       s.fleeing = true;
-      orderMove(s, s.pos + away * 1500);
       return;
     }
     // Una emboscada espera a tener el blanco claro y cerca.
-    if (s.ambush && !(tr.firm && nd < s.cls.asmRange * 0.8) && s.hitsTaken == 0) return;
+    if (s.ambush && time < 120 && !(tr.firm && nd < s.cls.asmRange * 0.8) && s.hitsTaken == 0) return;
     s.ambush = false;
 
     if (!tr.firm && nd < s.cls.radar * 1.1 && s.cls.id != 'corvette') s.radarOn = true;
@@ -795,7 +796,9 @@ class Battle {
     if (target != null && s.canLaunchMissiles) {
       _coordinate(s, target);
     }
-    final keep = s.asm > 0 ? s.cls.asmRange * 0.72 : s.cls.gunRange * 0.7;
+    // Solo os oye: tiene que acercarse para tener blanco.
+    final blind = !tr.firm && target == null && time > 90 ? 0.4 : 1.0;
+    final keep = blind * (s.asm > 0 ? s.cls.asmRange * 0.72 : s.cls.gunRange * 0.7);
     final off = V2(-away.y, away.x) * 260;
     orderMove(s, tr.pos + away * keep + off);
   }

@@ -19,17 +19,33 @@ class GameImages {
     for (final c in shipClasses) c.topImage,
     'assets/ships/jet_top.webp',
     'assets/ships/heli_top.webp',
-    for (final w in ['sea', 'glint', 'kessar', 'talos', 'islet1', 'islet2']) 'assets/world/$w.webp',
+    'assets/world/sea.webp',
+    'assets/world/glint.webp',
   ];
+
+  static Future<ui.Image> decode(String path, {int? width}) async {
+    final data = await rootBundle.load(path);
+    final codec = await ui.instantiateImageCodec(data.buffer.asUint8List(), targetWidth: width);
+    return (await codec.getNextFrame()).image;
+  }
+
+  String? _ground;
+
+  /// Terreno del combate: es grande, así que solo hay uno en memoria.
+  Future<void> loadGround(String path) async {
+    if (_ground == path) return;
+    final next = await decode(path);
+    _map.remove(_ground)?.dispose();
+    _map[path] = next;
+    _ground = path;
+  }
 
   static Future<GameImages> load(void Function(double) progress) async {
     final map = <String, ui.Image>{};
     await Future.wait([
       for (final p in paths)
         () async {
-          final data = await rootBundle.load(p);
-          final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
-          map[p] = (await codec.getNextFrame()).image;
+          map[p] = await decode(p);
           progress(map.length / paths.length);
         }(),
     ]);

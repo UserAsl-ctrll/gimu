@@ -1,85 +1,124 @@
-/// Escenarios: mapas, despliegue enemigo y objetivos de cada operación.
+/// Convierte lo que pasa en el mapa estratégico en un combate concreto.
 library;
+
+import 'dart:math' as math;
 
 import 'battle.dart';
 import 'specs.dart';
+import 'terrain.dart';
+import 'theater.dart';
 import 'units.dart';
 import 'v2.dart';
 
-/// Decisiones de la historia que cambian el combate.
-class ScenarioFlags {
-  const ScenarioFlags({this.alerted = false, this.intel = false, this.portShelled = false, this.defector = false});
+/// Barco de Vorn que sobrevive entre combates.
+class Foe {
+  Foe(this.classId, this.name, {double? hull, int? asm}) : hull = hull ?? shipClass(classId).hull, asm = asm ?? shipClass(classId).asm;
+  Foe.fromJson(Map<String, dynamic> j) : classId = j['cls'], name = j['name'], hull = (j['hull'] as num).toDouble(), asm = j['asm'];
 
-  /// El enemigo sabe que vienes: sus barcos salen a buscarte.
+  final String classId, name;
+  double hull;
+  int asm;
+
+  Map<String, dynamic> toJson() => {'cls': classId, 'name': name, 'hull': hull, 'asm': asm};
+}
+
+/// Todo lo que decide cómo empieza un combate.
+class Engagement {
+  const Engagement({
+    required this.region,
+    required this.foes,
+    this.place,
+    this.landing = false,
+    this.supply = 100,
+    this.approach = 0,
+    this.alerted = true,
+    this.intel = false,
+    this.defector = false,
+    this.shelled = false,
+  });
+
+  final Region region;
+  final List<Foe> foes;
+
+  /// Nombre de la base atacada; null si es un combate en la mar.
+  final String? place;
+
+  /// La base solo cae si desembarcas.
+  final bool landing;
+
+  /// Suministro de la base (0..100): cortar sus convoyes la debilita.
+  final double supply;
+
+  /// Rumbo desde el centro de la zona hacia tu flota: por ahí entras.
+  final double approach;
+
+  /// Saben que vienes. Si no, tardan en reaccionar y conoces sus posiciones.
   final bool alerted;
-
-  /// Conoces de antemano el despliegue naval enemigo.
-  final bool intel;
-
-  /// El puerto fue bombardeado antes: menos escoltas, ciudad arrasada.
-  final bool portShelled;
-
-  /// Un oficial enemigo desactiva una batería.
-  final bool defector;
+  final bool intel, defector, shelled;
 }
 
-const _world = V2(9000, 6000);
+bool _expelled(Battle b) => b.fleet(Side.vorn).isEmpty;
 
-const _islet1 = V2(700, 520);
-const _islet2 = V2(560, 640);
+const _spots = [V2(0, 0), V2(420, -260), V2(480, 260), V2(-200, 420)];
 
-Island _smallA(V2 p) => Island('assets/world/islet1.webp', p, _islet1, const [(V2(-110, 0), 165), (V2(110, 10), 165)]);
-Island _smallB(V2 p) => Island('assets/world/islet2.webp', p, _islet2, const [(V2(0, -90), 180), (V2(0, 90), 180)]);
-
-Island _talos(V2 p) => Island('assets/world/talos.webp', p, const V2(1200, 860), const [
-  (V2(-300, -10), 240),
-  (V2(0, -100), 310),
-  (V2(300, -40), 230),
-  (V2(0, 170), 235),
-]);
-
-Island _kessar(V2 p) => Island('assets/world/kessar.webp', p, const V2(1840, 1300), const [
-  (V2(-450, -60), 390),
-  (V2(0, -80), 510),
-  (V2(430, -30), 430),
-  (V2(-180, 270), 260),
-  (V2(180, 270), 260),
-]);
-
-Ship _enemy(
-  ShipClass c,
-  String name,
-  double x,
-  double y, {
-  bool radar = false,
-  bool ambush = false,
-  List<V2> patrol = const [],
-  double heading = 3.14,
-}) => Ship(id: name, name: name, cls: c, pos: V2(x, y), heading: heading, radarOn: radar)
-  ..ambush = ambush
-  ..patrol = patrol;
-
-bool _sunkAll(Battle b) => b.fleet(Side.vorn).isEmpty;
-bool _siteDown(Battle b, SiteKind k) => !b.sites.any((s) => s.kind == k && s.alive);
-
-/// Coloca la flota del jugador en formación a poniente.
-void deploy(List<Ship> fleet, V2 at) {
-  const spots = [V2(0, 0), V2(420, -260), V2(780, 220), V2(350, 420)];
+Battle buildBattle(Engagement e, List<Ship> fleet, V2 field, {int seed = 1}) {
+  final r = math.Random(seed), land = e.region.land;
+  final center = field * 0.5;
+  final sites = _sites(e);
+  final at = _entry(land, field, e.approach, sites, center);
+  final heading = (center - at).angle;
   for (var i = 0; i < fleet.length; i++) {
+    final s = _spots[i % _spots.length];
     fleet[i]
-      ..pos = at + spots[i % spots.length]
-      ..heading = 0;
+      ..pos = land.nearestSea(at + V2(math.cos(heading) * s.x - math.sin(heading) * s.y, math.sin(heading) * s.x + math.cos(heading) * s.y))
+      ..heading = heading;
   }
-}
 
-Battle buildScenario(int op, List<Ship> fleet, ScenarioFlags f, {int seed = 1}) {
-  final battle = switch (op) {
-    0 => _firstLight(fleet, f, seed),
-    1 => _talosOp(fleet, f, seed),
-    _ => _kessarOp(fleet, f, seed),
-  };
-  if (f.intel) {
-    for (final s in battle.fleet(Side.vorn)) {
+  // Una base se defiende de cerca; en la mar, se cruzan de vuelta encontrada.
+  final guard = sites.isEmpty ? null : sites.firstWhere((s) => s.kind == SiteKind.port, orElse: () => sites.first).pos;
+  final foes = <Ship>[];
+  for (final (i, f) in e.foes.indexed) {
+    final hide = f.classId == 'corvette' && !e.alerted;
+    final p = _station(land, field, at, guard, foes, r, hide: hide);
+    V2 near(double d) => land.nearestSea(p + V2.polar(r.nextDouble() * math.pi * 2, d));
+    foes.add(
+      Ship(
+          id: f.name,
+          name: f.name,
+          cls: shipClass(f.classId),
+          pos: p,
+          heading: (at - p).angle,
+          hull: f.hull,
+          asm: e.supply < 30 ? f.asm ~/ 2 : f.asm,
+          radarOn: i == 0 && f.classId != 'corvette',
+        )
+        ..ambush = hide
+        ..patrol = e.alerted ? [land.nearestSea(at.toward(p, 1800)), near(500)] : [near(1100), near(900), p],
+    );
+  }
+
+  final battle = Battle(
+    size: field,
+    seed: seed,
+    terrain: land,
+    ground: e.region.image,
+    ships: [...fleet, ...foes],
+    sites: sites,
+    objectives: [
+      if (sites.any((s) => s.kind == SiteKind.radar))
+        Objective('Destruir la estación de radar', (b) => !b.sites.any((s) => s.kind == SiteKind.radar && s.alive), primary: !e.landing),
+      if (sites.any((s) => s.kind == SiteKind.battery)) Objective('Silenciar las baterías', (b) => b.batteriesDown),
+      if (e.landing) Objective('Desembarcar en ${e.place}', (b) => b.landing >= Battle.landingTime),
+      if (foes.isNotEmpty) Objective('Hundir o expulsar a los barcos de Vorn', _expelled, primary: sites.isEmpty),
+      if (sites.isEmpty)
+        Objective('No perder ningún barco', (b) => b.ships.where((s) => s.side == Side.auria).every((s) => s.alive), primary: false)
+      else
+        Objective('No dañar el puerto civil', (b) => b.civilDamage < 20, primary: false),
+    ],
+  );
+  if (e.intel || !e.alerted) {
+    for (final s in foes) {
+      if (s.ambush && !e.intel) continue;
       battle.tracks[Side.auria]![s] = Track(s.pos)
         ..identified = true
         ..age = -60; // el informe caduca a los 76 s
@@ -88,84 +127,55 @@ Battle buildScenario(int op, List<Ship> fleet, ScenarioFlags f, {int seed = 1}) 
   return battle;
 }
 
-Battle _firstLight(List<Ship> fleet, ScenarioFlags f, int seed) {
-  deploy(fleet, const V2(900, 3000));
-  return Battle(
-    size: _world,
-    seed: seed,
-    islands: [_smallA(const V2(4300, 1900)), _smallB(const V2(5200, 4100)), _smallA(const V2(7300, 3300))],
-    ships: [
-      ...fleet,
-      _enemy(raider, 'Burian', 7000, 2300, radar: true, patrol: const [V2(5900, 2900), V2(6700, 4500), V2(7100, 2200)]),
-      _enemy(corvette, 'Avispa 3', 4900, 1640, ambush: !f.alerted),
-      _enemy(corvette, 'Avispa 7', 5720, 4330, ambush: !f.alerted, patrol: f.alerted ? const [V2(2600, 3600), V2(4200, 3000)] : const []),
-      _enemy(corvette, 'Avispa 5', 7600, 3900, patrol: const [V2(6300, 3400), V2(7600, 4300)]),
-    ],
-    sites: [],
-    objectives: [
-      const Objective('Hundir o expulsar a la patrulla de Vorn', _sunkAll),
-      Objective('No perder ningún barco', (b) => b.ships.where((s) => s.side == Side.auria).every((s) => s.alive), primary: false),
-    ],
-  );
+List<Site> _sites(Engagement e) {
+  if (e.place == null) return [];
+  final out = <Site>[];
+  var batteries = 0;
+  for (final (kind, at) in e.region.sites) {
+    out.add(switch (kind) {
+      SiteKind.battery => Site(
+        kind,
+        'Batería ${batteries++ == 0 ? 'principal' : 'secundaria'}',
+        at,
+        missiles: e.supply >= 60 ? 4 : (e.supply >= 30 ? 2 : 0),
+      )..hull = e.defector && batteries == 1 ? 0 : 70,
+      SiteKind.radar => Site(kind, 'Radar de ${e.place}', at),
+      // Un depósito vacío no recarga nada: cuenta como destruido.
+      SiteKind.depot => Site(kind, 'Depósito de ${e.place}', at)..hull = e.supply < 30 ? 0 : 70,
+      SiteKind.port => Site(kind, 'Puerto de ${e.place}', at, hull: 200)..hull = e.shelled ? 50 : 200,
+    });
+  }
+  return out;
 }
 
-Battle _talosOp(List<Ship> fleet, ScenarioFlags f, int seed) {
-  deploy(fleet, const V2(800, 4600));
-  const at = V2(6100, 2300);
-  return Battle(
-    size: _world,
-    seed: seed,
-    islands: [_talos(at), _smallB(const V2(3300, 3100)), _smallA(const V2(5900, 4900))],
-    ships: [
-      ...fleet,
-      _enemy(raider, 'Kurgan', 7300, 3100, patrol: const [V2(5200, 3500), V2(7300, 3000)]),
-      _enemy(raider, 'Irbis', 4700, 700, radar: true, patrol: const [V2(4100, 1700), V2(5000, 600)]),
-      _enemy(corvette, 'Avispa 1', 5450, 4300, ambush: true),
-      _enemy(corvette, 'Avispa 9', 4900, 1500, patrol: const [V2(4600, 2600), V2(4900, 1300)]),
-    ],
-    sites: [
-      Site(SiteKind.radar, 'Radar de Talos', at + const V2(-10, -195)),
-      Site(SiteKind.battery, 'Batería Este', at + const V2(320, -20), missiles: 4),
-      Site(SiteKind.depot, 'Depósito de Talos', at + const V2(-270, 20), hull: 60),
-      Site(SiteKind.port, 'Puerto de Talos', at + const V2(0, 200), hull: 120),
-    ],
-    objectives: [
-      Objective('Destruir la estación de radar', (b) => _siteDown(b, SiteKind.radar)),
-      Objective('Silenciar la batería costera', (b) => _siteDown(b, SiteKind.battery)),
-      Objective('No dañar el puerto civil', (b) => b.civilDamage < 20, primary: false),
-      const Objective('Hundir o expulsar a la escolta', _sunkAll, primary: false),
-    ],
-  );
+/// Punto de entrada: en el borde por el que llegas, con mar y lejos de las baterías.
+V2 _entry(Terrain land, V2 field, double approach, List<Site> sites, V2 center) {
+  final hub = land.nearestSea(center);
+  V2? best;
+  var score = double.infinity;
+  for (var i = 0; i < 48; i++) {
+    final a = i * math.pi / 24, c = math.cos(a), s = math.sin(a);
+    final k = math.min((field.x / 2 - 700) / math.max(c.abs(), 1e-6), (field.y / 2 - 600) / math.max(s.abs(), 1e-6));
+    final p = center + V2(c * k, s * k);
+    if (!_spots.every((o) => land.navigable(p + o)) || land.path(p, hub).isEmpty) continue;
+    final battery = sites.where((s) => s.kind == SiteKind.battery).fold(9999.0, (m, s) => math.min(m, s.pos.dist(p)));
+    final v = angleDiff(approach, a).abs() + math.max(0, 3900 - battery) / 500;
+    if (v < score) (best, score) = (p, v);
+  }
+  return best ?? hub;
 }
 
-Battle _kessarOp(List<Ship> fleet, ScenarioFlags f, int seed) {
-  deploy(fleet, const V2(700, 4700));
-  const at = V2(6500, 2200);
-  final west = Site(SiteKind.battery, 'Batería Oeste', at + const V2(-540, -190), missiles: 4);
-  if (f.defector) west.hull = 0;
-  return Battle(
-    size: _world,
-    seed: seed,
-    islands: [_kessar(at), _smallA(const V2(3500, 2100)), _smallB(const V2(4000, 4700))],
-    ships: [
-      ...fleet,
-      _enemy(cruiser, 'Voivoda', 7600, 4300, patrol: const [V2(5600, 4300), V2(7700, 4100)]),
-      _enemy(raider, 'Sarmat', 5300, 3600, radar: true, patrol: const [V2(4900, 3300), V2(6300, 4200)]),
-      if (!f.portShelled) _enemy(corvette, 'Avispa 12', 4350, 4100, ambush: true),
-      _enemy(corvette, 'Avispa 14', 5000, 1100, patrol: const [V2(4600, 2300), V2(5100, 1000)]),
-    ],
-    sites: [
-      Site(SiteKind.radar, 'Radar de Kessar', at + const V2(245, -395)),
-      west,
-      Site(SiteKind.battery, 'Batería Este', at + const V2(600, 0), missiles: 4),
-      Site(SiteKind.depot, 'Polvorín de Kessar', at + const V2(-520, 100), hull: 70),
-      Site(SiteKind.port, 'Puerto de Kessar', at + const V2(0, 240), hull: f.portShelled ? 90 : 200)..hull = f.portShelled ? 50 : 200,
-    ],
-    objectives: [
-      Objective('Silenciar las baterías', (b) => b.batteriesDown),
-      Objective('Desembarcar en Kessar', (b) => b.landing >= Battle.landingTime),
-      Objective('Hundir el crucero Voivoda', (b) => !b.ships.any((s) => s.cls.id == 'cruiser' && s.alive), primary: false),
-      Objective('Tomar la ciudad intacta', (b) => b.civilDamage < 25, primary: false),
-    ],
-  );
+V2 _station(Terrain land, V2 field, V2 fleet, V2? guard, List<Ship> others, math.Random r, {required bool hide}) {
+  V2? best;
+  var score = -double.infinity;
+  for (var i = 0; i < 160; i++) {
+    final p = V2(500 + r.nextDouble() * (field.x - 1000), 450 + r.nextDouble() * (field.y - 900));
+    final d = p.dist(fleet);
+    if (!land.navigable(p) || d < 3300 || others.any((o) => o.pos.dist(p) < 450)) continue;
+    var v = -(d - (hide ? 3700 : 4700)).abs() / 1000;
+    if (guard != null) v -= p.dist(guard) / 700;
+    if (hide && !land.sight(p, fleet)) v += 3;
+    if (v > score && land.path(p, fleet).isNotEmpty) (best, score) = (p, v);
+  }
+  return best ?? land.nearestSea(field * 0.5);
 }

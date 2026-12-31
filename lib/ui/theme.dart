@@ -6,8 +6,8 @@ abstract final class C {
   static const paperDark = Color(0xFFC6D0D3);
   static const ink = Color(0xFF13222C);
   static const inkSoft = Color(0xFF4A5C66);
-  static const sea = Color(0xFF0D2A39);
-  static const seaDark = Color(0xFF081B26);
+  static const sea = Color(0xFF1B2257);
+  static const seaDark = Color(0xFF0D1233);
   static const line = Color(0x33FFFFFF);
   static const foam = Color(0xFFE6EEF0);
   static const mute = Color(0xFF9DB3BD);
@@ -16,6 +16,14 @@ abstract final class C {
   static const yellow = Color(0xFFE3AE3A);
   static const ally = Color(0xFF9ADBEC);
   static const good = Color(0xFF5E9E7E);
+
+  // Mapa estratégico: azul de carta, tierra de papel y oro.
+  static const navy = Color(0xFF232B62);
+  static const navyDeep = Color(0xFF111740);
+  static const land = Color(0xFFF2EDF3);
+  static const gold = Color(0xFFD9BC7F);
+  static const auria = Color(0xFF5B9BFF);
+  static const vorn = Color(0xFFE5533F);
 }
 
 abstract final class T {
@@ -25,6 +33,7 @@ abstract final class T {
   static const label = TextStyle(fontFamily: _c, fontWeight: FontWeight.w500, fontSize: 16, height: 1.15);
   static const strong = TextStyle(fontFamily: _c, fontWeight: FontWeight.w700, fontSize: 17, height: 1.15);
   static const body = TextStyle(fontFamily: 'Barlow', fontSize: 16, height: 1.45);
+  static const map = TextStyle(fontFamily: 'JosefinSans', fontWeight: FontWeight.w600, fontSize: 15, height: 1.1);
   static const small = TextStyle(fontFamily: 'Barlow', fontSize: 14, height: 1.35);
 }
 
