@@ -4,6 +4,7 @@ import '../campaign/campaign.dart';
 import '../sim/battle.dart';
 import '../sim/specs.dart';
 import '../sim/units.dart';
+import '../sim/v2.dart';
 import 'ship_plate.dart';
 import 'theme.dart';
 
@@ -13,7 +14,11 @@ abstract interface class CardHost {
   Campaign get campaign;
   void changed();
   void aim(Ship from, FlightTask task);
+  void openCard();
   void closeCard();
+
+  /// Lleva los barcos elegidos a distancia de tiro de [at].
+  void approach(V2 at);
 }
 
 /// Ficha de la unidad seleccionada: plano, estado, órdenes e historia.
@@ -298,7 +303,7 @@ class _UnitCardState extends State<UnitCard> {
   Widget _attack(Unit t, bool showHealth) {
     if (!t.alive) return Text('Objetivo destruido.', style: T.body.copyWith(color: C.ink));
     final shooters = b.fleet(Side.auria).where((s) => s.cls.asm > 0).toList();
-    int n(Ship s) => (_salvo[s] ?? (t is Site ? 3 : 4)).clamp(0, s.asm < s.cls.salvo ? s.asm : s.cls.salvo);
+    int n(Ship s) => (_salvo[s] ?? Battle.usual(t)).clamp(0, s.asm < s.cls.salvo ? s.asm : s.cls.salvo);
     final ready = {
       for (final s in shooters)
         if (b.cannotFire(s, t) == null && n(s) > 0) s: n(s),

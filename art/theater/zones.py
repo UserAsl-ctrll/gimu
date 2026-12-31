@@ -1,7 +1,7 @@
 """Zonas reales del mapa estratégico. Añadir una zona es añadir una entrada aquí.
 
 box: oeste, sur, este, norte.
-seas: renglones, lon, lat, tamaño (rótulos impresos en la carta).
+seas: renglones, lon, lat, tamaño (rótulos que pinta el juego sobre la carta).
 places: nombre, lon, lat, tipo, prioridad (1 siempre, 2 al acercarse), lado del rótulo.
 regions: centro, ciudad, puerto (con el rumbo hacia el mar), pista y objetivos militares.
 start: posición inicial de la flota.

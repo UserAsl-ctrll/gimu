@@ -5,44 +5,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../campaign/bases.dart';
 import '../campaign/war.dart';
+import '../sim/specs.dart';
 import '../sim/theater.dart';
 import '../sim/v2.dart';
+import 'glyphs.dart';
 import 'images.dart';
+import 'map_view.dart';
 import 'theme.dart';
-
-/// Ventana sobre el mapa: escala y esquina superior izquierda, en píxeles del mapa.
-class MapView extends ChangeNotifier {
-  MapView(this.size);
-  final V2 size;
-  Size screen = Size.zero;
-  double zoom = 0;
-  Offset origin = Offset.zero;
-
-  static const maxZoom = 2.4;
-  double get minZoom => math.max(screen.width / size.x, screen.height / size.y);
-
-  Offset toScreen(V2 p) => (Offset(p.x, p.y) - origin) * zoom;
-  V2 toMap(Offset p) => V2(p.dx / zoom + origin.dx, p.dy / zoom + origin.dy);
-
-  void set(double z, Offset o) {
-    zoom = z.clamp(minZoom, math.max(minZoom, maxZoom));
-    origin = Offset(o.dx.clamp(0, math.max(0, size.x - screen.width / zoom)), o.dy.clamp(0, math.max(0, size.y - screen.height / zoom)));
-    notifyListeners();
-  }
-
-  /// Acerca o aleja dejando fijo el punto [focus] de la pantalla.
-  void zoomBy(double k, [Offset? focus]) {
-    final f = focus ?? screen.center(Offset.zero);
-    final z = (zoom * k).clamp(minZoom, math.max(minZoom, maxZoom)).toDouble();
-    set(z, origin + f / zoom - f / z);
-  }
-
-  /// Lleva [p] al centro de la parte libre de la pantalla.
-  void centerOn(V2 p, {double? zoom, Offset? at}) {
-    final z = math.max(zoom ?? this.zoom, minZoom);
-    set(z, Offset(p.x, p.y) - (at ?? screen.center(Offset.zero)) / z);
-  }
-}
 
 Color ownerColor(Owner o) => switch (o) {
   Owner.auria => C.auria,
@@ -50,18 +19,37 @@ Color ownerColor(Owner o) => switch (o) {
   Owner.siege => C.gold,
 };
 
-/// Todo lo que se mueve sobre la carta. Tamaño de lectura constante a cualquier zoom.
+/// Todo lo que va sobre la carta. De lejos, iconos; de cerca, los barcos.
 class WarPainter extends CustomPainter {
-  WarPainter(this.war, this.view, this.img, this.cards, this.time, this.selected, {required Listenable repaint}) : super(repaint: repaint);
+  WarPainter(
+    this.war,
+    this.view,
+    this.img,
+    this.cards,
+    this.time,
+    this.selected, {
+    required this.dpr,
+    required this.fleet,
+    required this.drag,
+    required this.ping,
+    required Listenable repaint,
+  }) : super(repaint: repaint);
 
   final War war;
-  final MapView view;
+  final MapCamera view;
   final GameImages img;
 
   /// Miniaturas de las ciudades, según se van cargando.
   final Map<String, ui.Image> cards;
   final double Function() time;
   final Object? Function() selected;
+  final double Function() dpr;
+  final List<ShipClass> Function() fleet;
+  final DragOrder? Function() drag;
+
+  /// Última orden: dónde y cuándo.
+  final (V2, double)? Function() ping;
+  LabelSpace _space = LabelSpace();
 
   static final _text = <(String, Color, bool), TextPainter>{};
 
@@ -88,27 +76,56 @@ class WarPainter extends CustomPainter {
 
   double _px(double km) => km / war.map.kmPerPixel * view.zoom;
 
+  /// Radio del icono de un grupo de barcos y tamaño de los barcos dibujados.
+  static const badge = 15.0;
+  static double near(double zoom) => smooth(0.5, 0.8, zoom);
+  double get _near => near(view.zoom);
+  double get _hull => 66 * view.zoom;
+
   @override
   void paint(Canvas c, Size size) {
     final screen = Offset.zero & size, t = time();
+    _space = LabelSpace();
+    c.clipRect(screen);
+    if (view.zoom * dpr() > 1.3) {
+      c.save();
+      c.scale(view.zoom);
+      final v = view.visible;
+      c.translate(-v.left, -v.top);
+      img.art(war.map.image).paint(c, v, fine: view.zoom > 1.1);
+      c.restore();
+    }
+    _water(c, screen, t);
     _cities(c, screen);
     _watch(c);
     _courses(c, t);
-    for (final v in war.convoys) {
-      final ours = v.owner == Owner.auria;
-      if (!ours && !v.seen) continue;
-      final next = v.route.firstOrNull ?? v.pos;
-      final a = (next - v.pos).angle;
-      for (var i = 0; i < 3; i++) {
-        final p = view.toScreen(v.pos) - Offset(math.cos(a), math.sin(a)) * (i * 21.0);
-        _merchant(c, p, a, 0.8, ours ? C.gold : C.vorn);
-      }
-    }
+    _convoys(c);
+    // El sitio de los barcos se reserva antes de repartir los rótulos.
+    _space.block(Rect.fromCircle(center: view.toScreen(war.pos), radius: ui.lerpDouble(badge, _hull * 0.5, _near)!));
     _places(c, screen);
     for (final g in war.groups) {
       _group(c, g, t);
     }
     _fleet(c, t);
+    _seas(c, screen);
+    _gesture(c, t);
+  }
+
+  /// Oleaje de cerca. Solo aclara lo oscuro, así que la tierra queda como estaba.
+  void _water(Canvas c, Rect screen, double t) {
+    final k = smooth(0.7, 1.4, view.zoom);
+    if (k == 0) return;
+    final im = img['assets/world/sea.webp'], s = 150 * view.zoom / im.width, o = view.toScreen(V2(t * 1.2, t * 0.6));
+    final m = Matrix4.identity()
+      ..translateByDouble(o.dx, o.dy, 0, 1)
+      ..scaleByDouble(s, s, 1, 1);
+    c.drawRect(
+      screen,
+      Paint()
+        ..blendMode = BlendMode.lighten
+        ..color = Color.fromRGBO(255, 255, 255, k)
+        ..shader = ui.ImageShader(im, TileMode.repeated, TileMode.repeated, m.storage, filterQuality: FilterQuality.medium),
+    );
   }
 
   void _cities(Canvas c, Rect screen) {
@@ -187,70 +204,183 @@ class WarPainter extends CustomPainter {
     }
   }
 
+  void _convoys(Canvas c) {
+    final k = _near;
+    for (final v in war.convoys) {
+      final ours = v.owner == Owner.auria;
+      if (!ours && !v.seen) continue;
+      final next = v.route.firstOrNull ?? v.pos, a = (next - v.pos).angle, o = view.toScreen(v.pos);
+      final scale = ui.lerpDouble(0.62, 0.9 * view.zoom + 0.2, k)!;
+      for (var i = 0; i < (k > 0.3 ? 3 : 1); i++) {
+        _merchant(c, o - Offset(math.cos(a), math.sin(a)) * (i * 31.0 * scale), a, scale, ours ? C.gold : C.vorn);
+      }
+    }
+  }
+
+  /// Nombres de los mares: crecen con el mapa, pero nunca tapan lo demás.
+  void _seas(Canvas c, Rect screen) {
+    for (final s in war.map.seas) {
+      final size = (s.height * view.zoom).clamp(17.0, 46.0);
+      final p = TextPainter(
+        text: TextSpan(
+          text: s.rows.join('\n'),
+          style: T.map.copyWith(color: C.gold.withValues(alpha: 0.75), fontSize: size, letterSpacing: size * 0.13),
+        ),
+        textAlign: TextAlign.center,
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final o = view.toScreen(s.at) - Offset(p.width / 2, p.height / 2);
+      if ((o & p.size).overlaps(screen) && _space.place(p.size, [o]) != null) p.paint(c, o);
+      p.dispose();
+    }
+  }
+
+  /// Orden que se traza con el dedo y eco de la última.
+  void _gesture(Canvas c, double t) {
+    if (ping() case (final at, final from) when t - from < 0.7) {
+      final k = (t - from) / 0.7;
+      c.drawCircle(view.toScreen(at), 8 + 26 * k, _stroke(C.foam.withValues(alpha: 1 - k), 2.4));
+    }
+    final d = drag();
+    if (d == null) return;
+    final a = view.toScreen(war.pos), len = (d.to - a).distance;
+    if (len < 8) return;
+    final dir = (d.to - a) / len;
+    c.drawLine(a, d.to, _stroke(C.foam.withValues(alpha: 0.3), 9)..strokeCap = StrokeCap.round);
+    for (var k = (t * 26) % 14; k < len; k += 14) {
+      c.drawLine(a + dir * k, a + dir * math.min(k + 7, len), _stroke(C.foam, 2.6)..strokeCap = StrokeCap.round);
+    }
+    c.drawCircle(d.to, 15, _stroke(C.foam, 2.6));
+    final h = war.km(war.pos, view.toWorld(d.to)) / Rule.fleetSpeed;
+    final l = label(h < 1 ? 'Menos de 1 h' : '${h.round()} h', C.foam, strong: true);
+    l.paint(c, d.to - Offset(l.width / 2, 66)); // por encima del dedo
+  }
+
   void _places(Canvas c, Rect screen) {
     final names = {for (final b in war.bases.values) b.def.name: b};
-    final sel = selected();
-    for (final p in war.map.places) {
+    final sel = selected(), far = 1 - smooth(0.35, 0.6, view.zoom);
+    // Las bases primero: si falta sitio, sobran los demás nombres.
+    final list = [...war.map.places]..sort((a, b) => (names[b.name] == null ? 0 : 1) - (names[a.name] == null ? 0 : 1));
+    for (final p in list) {
       final b = names[p.name];
       if (p.rank == 2 && view.zoom < 0.55) continue;
       final q = view.toScreen(b == null ? p.at : war.map.regions[b.def.id]!.port!);
       if (!screen.inflate(120).contains(q)) continue;
-      var gap = 9.0;
+      var gap = 8.0;
       if (b != null) {
-        final col = ownerColor(b.owner), on = sel == b;
-        c.drawCircle(q, 11, Paint()..color = C.navyDeep);
-        c.drawCircle(q, 11, _stroke(col, on ? 4 : 2.4));
-        c.drawCircle(q, 5, Paint()..color = col);
-        if (on) c.drawCircle(q, 17, _stroke(C.gold, 1.4));
-        gap = 17;
+        final col = ownerColor(b.owner), on = sel == b, r = 9.0 - 2 * far;
+        c.drawCircle(q, r, Paint()..color = C.navyDeep);
+        c.drawCircle(q, r, _stroke(col, on ? 3.6 : 2.2));
+        c.drawCircle(q, r * 0.45, Paint()..color = col);
+        if (on) c.drawCircle(q, r + 6, _stroke(C.gold, 1.6));
+        _space.block(Rect.fromCircle(center: q, radius: r));
+        gap = r + 5;
       } else if (p.kind == PlaceKind.city) {
-        c.drawCircle(q, 5, Paint()..color = C.land);
-        c.drawCircle(q, 3.4, Paint()..color = C.navy);
+        c.drawCircle(q, 4, Paint()..color = C.land);
+        c.drawCircle(q, 2.6, Paint()..color = C.navy);
       } else if (p.side != 'c') {
-        gap = 8 + 26 * view.zoom;
+        gap = 6 + 26 * view.zoom;
       }
-      Offset place(TextPainter l) => switch (p.side) {
-        'n' => q + Offset(-l.width / 2, -l.height - gap),
-        's' => q + Offset(-l.width / 2, gap),
-        'e' => q + Offset(gap, -l.height / 2),
-        'w' => q + Offset(-l.width - gap, -l.height / 2),
-        _ => q - Offset(l.width / 2, l.height / 2),
+      final gold = label(p.name, C.gold, strong: b != null), z = gold.size;
+      final sides = {
+        'n': Offset(-z.width / 2, -z.height - gap),
+        's': Offset(-z.width / 2, gap),
+        'e': Offset(gap, -z.height / 2),
+        'w': Offset(-z.width - gap, -z.height / 2),
+        'c': Offset(-z.width / 2, -z.height / 2),
       };
-      final gold = label(p.name, C.gold, strong: b != null);
-      final o = place(gold);
-      final land = war.map.sea.isLand(view.toMap(o + Offset(gold.width / 2, gold.height / 2)));
+      final o = _space.place(z, [
+        q + sides[p.side]!,
+        if (b != null) ...sides.values.take(4).map((s) => q + s),
+      ], must: sel == b && b != null);
+      if (o == null) continue;
+      final land = war.map.sea.isLand(view.toWorld(o + Offset(z.width / 2, z.height / 2)));
       (land ? label(p.name, C.navy, strong: b != null) : gold).paint(c, o);
     }
   }
 
-  void _group(Canvas c, Group g, double t) {
+  /// Dónde se pinta un grupo enemigo. Si está encima de la flota, se aparta para que se vean los dos.
+  static Offset? spot(War war, MapCamera view, Group g) {
     final s = g.sight;
-    if (s == null) return;
-    final age = war.hours - s.hour, live = s.firm && age < 0.2;
-    if (age > 14) return;
-    final p = view.toScreen(live ? g.pos : s.at), fade = live ? 1.0 : (1 - age / 14).clamp(0.25, 0.9);
-    final col = C.vorn.withValues(alpha: fade);
-    if (selected() == g) c.drawCircle(p, 33, _stroke(C.gold, 1.6));
+    if (s == null || war.hours - s.hour > 14) return null;
+    final live = s.firm && war.hours - s.hour < 0.2;
+    final p = view.toScreen(live ? g.pos : s.at), f = view.toScreen(war.pos), d = p - f;
+    final room = live ? ui.lerpDouble(badge * 2 + 6, 66 * view.zoom * 0.8, near(view.zoom))! : 0.0;
+    if (d.distance >= room) return p;
+    return f + (d.distance < 1 ? const Offset(0.7, 0.7) : d / d.distance) * room;
+  }
+
+  void _group(Canvas c, Group g, double t) {
+    final p = spot(war, view, g);
+    if (p == null) return;
+    final s = g.sight!, age = war.hours - s.hour, live = s.firm && age < 0.2;
+    final fade = live ? 1.0 : (1 - age / 14).clamp(0.25, 0.9), col = C.vorn.withValues(alpha: fade);
+    var r = badge;
     if (live) {
-      final next = g.route.firstOrNull ?? g.pos;
-      c.drawCircle(p, 25, Paint()..color = const Color(0xF2F2D9D8));
-      c.drawCircle(p, 25, _stroke(col, 2.2));
-      _sprite(c, 'raider', p, (next - g.pos).angle, 40, 1);
+      final a = ((g.route.firstOrNull ?? g.pos) - g.pos).angle;
+      _ships(c, p, a, C.vorn, [for (final f in g.ships) shipClass(f.classId)]);
+      r = ui.lerpDouble(badge, _hull * 0.34, _near)!;
     } else {
-      final r = math.max(16.0, _px(s.firm ? 6 : 11)) + math.sin(t * 3) * 1.5;
+      r = math.max(13.0, _px(s.firm ? 6 : 11)) + math.sin(t * 3) * 1.5;
       c.drawCircle(p, r, Paint()..color = C.vorn.withValues(alpha: 0.16 * fade));
       _dashedCircle(c, p, r, _stroke(col, 1.8));
       final q = label('?', C.vorn, strong: true);
       q.paint(c, p - Offset(q.width / 2, q.height / 2));
     }
-    if (g.known) {
-      final l = label(g.name, const Color(0xFFFF9C8F));
-      l.paint(c, p + Offset(-l.width / 2, 30));
+    if (selected() == g) c.drawCircle(p, r + 7, _stroke(C.gold, 1.8));
+    if (g.known) _tag(c, label(g.name, const Color(0xFFFF9C8F)), p, r + 5);
+  }
+
+  void _tag(Canvas c, TextPainter l, Offset p, double r) {
+    final o = _space.place(l.size, [
+      p + Offset(-l.width / 2, r),
+      p + Offset(-l.width / 2, -r - l.height),
+      p + Offset(r, -l.height / 2),
+      p + Offset(-r - l.width, -l.height / 2),
+    ]);
+    if (o != null) l.paint(c, o);
+  }
+
+  /// Un grupo de barcos: insignia de lejos, formación con estela de cerca.
+  void _ships(Canvas c, Offset p, double a, Color color, List<ShipClass> ships) {
+    final k = _near;
+    if (k < 1) {
+      final dark = Paint()..color = C.navyDeep.withValues(alpha: 1 - k);
+      c.drawCircle(p, badge + 1.5, dark);
+      c.drawCircle(p, badge - 0.5, Paint()..color = color.withValues(alpha: 1 - k));
+      final lead = ships.isNotEmpty && ships.first.jets > 0;
+      Glyphs.draw(c, lead ? Glyphs.carrier : Glyphs.ship, p, a, 21, C.land, alpha: 1 - k);
+    }
+    if (k == 0) return;
+    // De mayor a menor: el grande en cabeza y los demás a los lados.
+    final list = [...ships]..sort((x, y) => y.length.compareTo(x.length));
+    final unit = _hull / 232, d = Offset(math.cos(a), math.sin(a)), n = Offset(-d.dy, d.dx);
+    for (final (i, s) in list.take(5).indexed) {
+      final len = s.length * math.max(unit, 0.16), side = i.isEven ? 1 : -1, row = (i + 1) ~/ 2;
+      final at = i == 0 ? p : p + n * (side * row * _hull * 0.3) - d * (row * _hull * 0.16);
+      final w = s.beam * len / s.length;
+      // Estela y espuma: despegan el casco gris del azul del mapa.
+      c.drawPath(
+        Path()..addPolygon([at + d * len * 0.42, at - d * len * 0.95 + n * w * 0.8, at - d * len * 0.95 - n * w * 0.8], true),
+        Paint()
+          ..shader = ui.Gradient.linear(at + d * len * 0.4, at - d * len * 0.95, [
+            C.foam.withValues(alpha: 0.42 * k),
+            C.foam.withValues(alpha: 0),
+          ]),
+      );
+      c.drawLine(
+        at - d * len * 0.4,
+        at + d * len * 0.4,
+        _stroke(Color.lerp(color, C.foam, 0.45)!.withValues(alpha: 0.5 * k), w * 1.9)
+          ..strokeCap = StrokeCap.round
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, w * 0.35),
+      );
+      _sprite(c, s.topImage, at, a, len, k);
     }
   }
 
-  void _sprite(Canvas c, String name, Offset at, double angle, double len, double alpha) {
-    final i = img['assets/ships/${name}_top.webp'];
+  void _sprite(Canvas c, String path, Offset at, double angle, double len, double alpha) {
+    final i = img[path];
     c.save();
     c.translate(at.dx, at.dy);
     c.rotate(angle);
@@ -266,21 +396,14 @@ class WarPainter extends CustomPainter {
   }
 
   void _fleet(Canvas c, double t) {
-    final p = view.toScreen(war.pos);
+    final p = view.toScreen(war.pos), r = ui.lerpDouble(badge, _hull * 0.42, _near)!;
     if (war.radar) {
       final k = (t % 2) / 2;
-      c.drawCircle(p, 34 + k * 46, _stroke(C.auria.withValues(alpha: 1 - k), 2));
+      c.drawCircle(p, r + k * 40, _stroke(C.auria.withValues(alpha: 1 - k), 2));
     }
-    c.drawCircle(p, 34, Paint()..color = const Color(0xF2D3DDF5));
-    c.drawCircle(p, 34, _stroke(C.auria, 3));
     final next = war.route.firstOrNull;
-    final a = next == null ? -math.pi / 2 : (next - war.pos).angle;
-    for (final (name, dx, dy, len) in const [('carrier', -2.0, 0.0, 48.0), ('destroyer', 8.0, -15.0, 25.0), ('frigate', 6.0, 15.0, 22.0)]) {
-      final o = Offset(math.cos(a) * dx - math.sin(a) * dy, math.sin(a) * dx + math.cos(a) * dy);
-      _sprite(c, name, p + o, a, len, 1);
-    }
-    final l = label('Grupo Siete', C.foam, strong: true);
-    l.paint(c, p + Offset(-l.width / 2, 39));
+    _ships(c, p, next == null ? -math.pi / 2 : (next - war.pos).angle, C.auria, fleet());
+    _tag(c, label('Grupo Siete', C.foam, strong: true), p, r + 5);
   }
 
   /// Mercante de papel: casco claro y carga del color de su bando.
@@ -289,16 +412,16 @@ class WarPainter extends CustomPainter {
     c.translate(p.dx, p.dy);
     c.rotate(a);
     c.scale(k);
-    c.drawPath(_hull, Paint()..color = C.navyDeep);
-    c.drawPath(_hull, Paint()..color = C.land);
-    c.drawPath(_hull, _stroke(C.navyDeep, 1.4));
+    c.drawPath(_boat, Paint()..color = C.navyDeep);
+    c.drawPath(_boat, Paint()..color = C.land);
+    c.drawPath(_boat, _stroke(C.navyDeep, 1.4));
     for (var i = 0; i < 4; i++) {
       c.drawRect(Rect.fromLTWH(-5.5 + i * 3.6, -1.8, 2.8, 3.6), Paint()..color = cargo);
     }
     c.restore();
   }
 
-  static final _hull = Path()
+  static final _boat = Path()
     ..moveTo(-12.5, -3.2)
     ..lineTo(8, -3.4)
     ..quadraticBezierTo(12, -2.4, 14, 0)
@@ -312,18 +435,19 @@ class WarPainter extends CustomPainter {
 
 /// Mueve la carta sin reconstruir ni redibujar la imagen.
 class MapFlow extends FlowDelegate {
-  MapFlow(this.view) : super(repaint: view);
-  final MapView view;
+  MapFlow(this.view, this.size) : super(repaint: view);
+  final MapCamera view;
+  final V2 size;
 
   @override
-  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) => BoxConstraints.tight(Size(view.size.x, view.size.y));
+  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) => BoxConstraints.tight(Size(size.x, size.y));
 
   @override
   void paintChildren(FlowPaintingContext context) => context.paintChild(
     0,
     transform: Matrix4.identity()
       ..scaleByDouble(view.zoom, view.zoom, 1, 1)
-      ..translateByDouble(-view.origin.dx, -view.origin.dy, 0, 1),
+      ..translateByDouble(-view.visible.left, -view.visible.top, 0, 1),
   );
 
   @override

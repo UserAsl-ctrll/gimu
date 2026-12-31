@@ -1,4 +1,5 @@
 // Combate ya empezado, para revisar el aspecto: flutter run -t tool/demo_battle.dart
+// ?at=dubai cambia de base; ?zoom=2 fija el encuadre; ?card abre una ficha; ?jet sigue a un caza; ?first enseña el tutorial.
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -17,7 +18,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final img = await GameImages.load((_) {});
   final map = Theater(jsonDecode(await rootBundle.loadString(Theater.asset)));
-  final c = Campaign(map)..victories = 1;
+  final c = Campaign(map)..victories = Uri.base.queryParameters['first'] == null ? 1 : 0;
   final id = Uri.base.queryParameters['at'] ?? 'bandar', base = c.war.bases[id]!;
   c.war.pos = c.war.dock(id == 'jasab' ? 'larak' : 'jasab');
   final k = Contact(ContactKind.base, base: base, foes: [...base.guard, ...c.war.groups[2].ships], spotted: true);
@@ -52,9 +53,9 @@ Future<void> main() async {
     b.launch(own[0], FlightTask.patrol, near + const V2(700, -500));
     b.advance(4);
     b.fireTogether(foes[0], {own[1]: 6, own[2]: 4});
-    s.cam
-      ..center = near + const V2(300, -700)
-      ..zoom = MediaQuery.sizeOf(key.currentContext!).width < 760 ? 0.22 : 0.34;
+    final zoom = Uri.base.queryParameters['zoom'];
+    s.cam.look(near + const V2(300, -300), zoom: zoom == null ? 0.3 : double.parse(zoom));
+    if (Uri.base.queryParameters['jet'] != null) s.cam.look(b.flights.first.pos, zoom: s.cam.zoom);
     if (Uri.base.queryParameters['card'] != null) s.sel.inspected = own[2];
   });
 }

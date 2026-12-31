@@ -8,49 +8,85 @@ import '../sim/specs.dart';
 import '../sim/units.dart';
 import '../sim/v2.dart';
 import 'fx.dart';
+import 'glyphs.dart';
 import 'images.dart';
+import 'map_view.dart';
 import 'theme.dart';
-
-/// Cámara: centro en metros y zoom en píxeles por metro.
-class BattleCamera {
-  V2 center = const V2(1500, 3000);
-  double zoom = 0.4;
-  Size view = Size.zero;
-
-  Offset toScreen(V2 p) => Offset((p.x - center.x) * zoom + view.width / 2, (p.y - center.y) * zoom + view.height / 2);
-  V2 toWorld(Offset o) => V2((o.dx - view.width / 2) / zoom + center.x, (o.dy - view.height / 2) / zoom + center.y);
-
-  void clamp(V2 world) {
-    final fit = math.min(view.width / world.x, view.height / world.y);
-    zoom = zoom.clamp(math.max(fit * 0.9, 0.05), 3.2);
-    center = V2(center.x.clamp(0, world.x), center.y.clamp(0, world.y));
-  }
-}
 
 /// Lo que el jugador tiene seleccionado y ve en pantalla.
 class BattleSelection {
   final Set<Ship> own = {};
   Unit? inspected;
+
+  /// Segundos reales de pantalla: mueve las animaciones aunque el combate esté en pausa.
+  double now = 0;
+
+  /// Dónde se ha dado la última orden, y cuándo.
+  (V2, double)? ping;
 }
 
-/// Longitud en pantalla: a poco zoom se exagera para que el barco siga legible.
-double shownLength(Ship s, double zoom) => math.max(s.cls.length * zoom, 24 + s.cls.length * 0.12);
+/// Largo en pantalla. De lejos es un icono pequeño; de cerca, el barco a su escala.
+double shownLength(Ship s, double zoom) => math.max(s.cls.length * zoom, iconLength(s));
+double iconLength(Ship s) => 13 + s.cls.length * 0.075;
+
+/// Cuánto se ve del barco real (1) y cuánto del icono (0).
+double detail(double real, double icon) => smooth(icon * 0.95, icon * 1.5, real);
+
+/// Lo que queda fuera de la pantalla y merece un aviso en el borde.
+List<(Unit, Offset, double)> edgeMarks(Battle b, MapCamera cam, EdgeInsets hud) {
+  final box = (hud + const EdgeInsets.all(22)).deflateRect(Offset.zero & cam.screen);
+  if (box.width < 60 || box.height < 60) return const [];
+  final out = <(Unit, Offset, double)>[], c = box.center;
+  void add(Unit u, V2 at) {
+    final o = cam.toScreen(at);
+    if ((Offset.zero & cam.screen).inflate(6).contains(o)) return;
+    final d = o - c;
+    final k = math.min(box.width / 2 / math.max(d.dx.abs(), 1e-6), box.height / 2 / math.max(d.dy.abs(), 1e-6));
+    final e = c + d * k;
+    if (out.every((m) => (m.$2 - e).distance > 40)) out.add((u, e, d.direction));
+  }
+
+  b.tracks[Side.auria]!.forEach((u, t) => u.alive ? add(u, t.firm ? u.pos : t.pos) : null);
+  for (final s in b.fleet(Side.auria)) {
+    add(s, s.pos);
+  }
+  return out;
+}
 
 class BattlePainter extends CustomPainter {
-  BattlePainter(this.battle, this.cam, this.sel, this.fx, this.img, {required Listenable repaint}) : super(repaint: repaint);
+  BattlePainter(
+    this.battle,
+    this.cam,
+    this.sel,
+    this.fx,
+    this.img, {
+    required this.dpr,
+    required this.hud,
+    required this.drag,
+    this.aimed,
+    required Listenable repaint,
+  }) : super(repaint: repaint);
 
   final Battle battle;
-  final BattleCamera cam;
+  final MapCamera cam;
   final BattleSelection sel;
   final Fx fx;
   final GameImages img;
+  final double dpr;
+
+  /// Franjas que tapan los mandos.
+  final EdgeInsets hud;
+  final DragOrder? Function() drag;
+
+  /// Enemigo que hay bajo un punto de la pantalla.
+  final Unit? Function(Offset)? aimed;
+  LabelSpace _space = LabelSpace();
 
   static final _sprite = Paint()..filterQuality = FilterQuality.medium;
 
   @override
   void paint(Canvas canvas, Size size) {
-    cam.view = size;
-    cam.clamp(battle.size);
+    _space = LabelSpace();
     final z = cam.zoom, t = battle.time;
     canvas.clipRect(Offset.zero & size);
     _sea(canvas, size, t);
@@ -61,17 +97,21 @@ class BattlePainter extends CustomPainter {
     canvas.translate(-cam.center.x, -cam.center.y);
     _wakes(canvas);
     if (battle.ground case final g?) {
-      final im = img[g];
-      canvas.drawImageRect(
-        im,
-        Rect.fromLTWH(0, 0, im.width.toDouble(), im.height.toDouble()),
-        Rect.fromLTWH(0, 0, battle.size.x, battle.size.y),
-        _sprite,
-      );
+      final im = img[g], k = im.width / battle.size.x, v = cam.visible;
+      if (z * dpr > k * 2.2) {
+        canvas.scale(1 / k);
+        img.art(g).paint(canvas, Rect.fromLTRB(v.left * k, v.top * k, v.right * k, v.bottom * k));
+      } else {
+        canvas.drawImageRect(
+          im,
+          Rect.fromLTWH(0, 0, im.width.toDouble(), im.height.toDouble()),
+          Rect.fromLTWH(0, 0, battle.size.x, battle.size.y),
+          _sprite,
+        );
+      }
     }
     canvas.restore();
 
-    _bounds(canvas);
     _ranges(canvas);
     _orders(canvas);
     for (final s in battle.ships) {
@@ -101,8 +141,10 @@ class BattlePainter extends CustomPainter {
     _flights(canvas);
     _particles(canvas, fx.glow, BlendMode.plus, 0.9);
     _sites(canvas);
-    _labels(canvas);
     _contacts(canvas, t);
+    _labels(canvas);
+    _edges(canvas);
+    _gesture(canvas);
   }
 
   // --------------------------------------------------------------------- fondo
@@ -127,6 +169,12 @@ class BattlePainter extends CustomPainter {
     final k = math.max(1.0, 0.42 / cam.zoom);
     layer('assets/world/sea.webp', 520 * k, t * 3, t * 1.5, 1);
     layer('assets/world/glint.webp', 370 * k, -t * 4, t * 3.4, 0.75);
+    // De cerca aparece el oleaje menudo: el agua no se emborrona.
+    final near = smooth(0.7, 1.5, cam.zoom);
+    if (near > 0) {
+      layer('assets/world/sea.webp', 120, t * 1.6, t * 0.8, near);
+      layer('assets/world/glint.webp', 86, -t * 2, t * 1.7, near * 0.7);
+    }
     canvas.drawRect(
       Offset.zero & size,
       Paint()
@@ -137,16 +185,6 @@ class BattlePainter extends CustomPainter {
           const [0, 0.55, 1],
         ),
     );
-  }
-
-  void _bounds(Canvas canvas) {
-    final r = Rect.fromPoints(cam.toScreen(V2.zero), cam.toScreen(battle.size));
-    final p = Path()
-      ..addRect(Offset.zero & cam.view)
-      ..addRect(r)
-      ..fillType = PathFillType.evenOdd;
-    canvas.drawPath(p, Paint()..color = const Color(0x88080B22));
-    canvas.drawRect(r, _stroke(C.line, 1));
   }
 
   static Paint _stroke(Color c, double w) => Paint()
@@ -265,55 +303,92 @@ class BattlePainter extends CustomPainter {
   }
 
   void _ship(Canvas canvas, Ship s) {
-    final o = cam.toScreen(s.pos);
+    final o = cam.toScreen(s.pos), own = s.side == Side.auria;
     final len = shownLength(s, cam.zoom), k = len / s.cls.length;
+    if (!(Offset.zero & cam.screen).inflate(len).contains(o)) return;
+    final near = detail(s.cls.length * cam.zoom, iconLength(s));
     if (sel.own.contains(s) || sel.inspected == s) {
-      final c = s.side == Side.auria ? C.ally : C.alert;
+      final c = own ? C.ally : C.alert, air = 9 + 7 * near;
       canvas.save();
       canvas.translate(o.dx, o.dy);
       canvas.rotate(s.heading);
-      final r = Rect.fromCenter(center: Offset.zero, width: len + 20, height: s.cls.beam * k + 18);
-      canvas.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(r.height / 2)), Paint()..color = c.withValues(alpha: 0.13));
-      canvas.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(r.height / 2)), _stroke(c.withValues(alpha: 0.9), 1.6));
+      final r = Rect.fromCenter(center: Offset.zero, width: len + air * 1.3, height: math.max(s.cls.beam * k, len * 0.24) + air);
+      final rr = RRect.fromRectAndRadius(r, Radius.circular(r.height / 2));
+      canvas.drawRRect(rr, Paint()..color = c.withValues(alpha: 0.13));
+      canvas.drawRRect(rr, _stroke(c.withValues(alpha: 0.9), 1.6));
       canvas.restore();
     }
-    _sprite3(canvas, img[s.cls.topImage], o, s.heading, s.cls.imageLength * k, s.cls.imageBeam * k, shadow: 4 * k);
+    if (near > 0) {
+      if (near < 1) canvas.saveLayer(Rect.fromCircle(center: o, radius: len), Paint()..color = Color.fromRGBO(0, 0, 0, near));
+      _sprite3(canvas, img[s.cls.topImage], o, s.heading, s.cls.imageLength * k, s.cls.imageBeam * k, shadow: 4 * k);
+      if (near < 1) canvas.restore();
+    }
+    Glyphs.draw(canvas, s.cls.jets > 0 ? Glyphs.carrier : Glyphs.ship, o, s.heading, len, own ? C.ally : C.alert, alpha: 1 - near);
     if (s.decoyT > 0) _dashed(canvas, o, 60 * cam.zoom + 14, C.foam.withValues(alpha: 0.6));
   }
 
   void _flights(Canvas canvas) {
     for (final f in battle.flights) {
-      final o = cam.toScreen(f.pos);
+      final o = cam.toScreen(f.pos), c = f.side == Side.auria ? C.ally : C.alert;
       final im = img[f.isHeli ? 'assets/ships/heli_top.webp' : 'assets/ships/jet_top.webp'];
-      final w = math.max(18 * cam.zoom * 1.6, 21.0);
-      for (var i = 0; i < f.count; i++) {
-        final off = V2.polar(f.heading + math.pi * 0.72, i * w * 1.05);
-        final at = o + Offset(off.x, off.y);
-        _sprite3(canvas, im, at, f.heading, w, w * 14 / 18, shadow: w * 0.35);
-        if (f.isHeli) {
-          final a = battle.time * 26;
-          for (var b = 0; b < 2; b++) {
-            final d = Offset(math.cos(a + b * math.pi / 2), math.sin(a + b * math.pi / 2)) * (w * 0.42);
-            canvas.drawLine(at - d, at + d, _stroke(const Color(0xAA15191B), 1.3));
+      // Vuelan alto: se ven algo mayores que en cubierta.
+      final real = 18 * cam.zoom * 1.5, w = math.max(real, 15.0), near = detail(real, 15);
+      if (near > 0) {
+        if (near < 1) canvas.saveLayer(Rect.fromCircle(center: o, radius: w * 4), Paint()..color = Color.fromRGBO(0, 0, 0, near));
+        for (var i = 0; i < f.count; i++) {
+          final off = V2.polar(f.heading + math.pi * 0.72, i * w * 1.05);
+          final at = o + Offset(off.x, off.y);
+          _sprite3(canvas, im, at, f.heading, w, w * 14 / 18, shadow: w * 0.35);
+          if (f.isHeli) {
+            final a = battle.time * 26;
+            for (var b = 0; b < 2; b++) {
+              final d = Offset(math.cos(a + b * math.pi / 2), math.sin(a + b * math.pi / 2)) * (w * 0.42);
+              canvas.drawLine(at - d, at + d, _stroke(const Color(0xAA15191B), math.max(1.3, w * 0.025)));
+            }
           }
         }
+        if (near < 1) canvas.restore();
       }
-      canvas.drawCircle(o, w * 0.75, _stroke((f.side == Side.auria ? C.ally : C.alert).withValues(alpha: 0.35), 1));
+      Glyphs.draw(canvas, f.isHeli ? Glyphs.heli : Glyphs.jet, o, f.heading, w, c, alpha: 1 - near);
     }
   }
 
   void _missiles(Canvas canvas) {
+    final near = smooth(1.2, 2.4, cam.zoom);
     for (final m in battle.missiles) {
       final o = cam.toScreen(m.pos);
-      final d = Offset(math.cos(m.heading), math.sin(m.heading));
-      final l = math.max(9 * cam.zoom, 9.0);
+      final d = Offset(math.cos(m.heading), math.sin(m.heading)), n = Offset(-d.dy, d.dx);
+      final l = math.max(9 * cam.zoom, 7.0), w = l * 0.075;
       final c = m.side == Side.auria ? C.ally : C.alert;
-      canvas.drawCircle(o, 6.5, Paint()..color = c.withValues(alpha: 0.22));
-      canvas.drawLine(o - d * l * 0.5, o + d * l * 0.5, _stroke(c, 2.6)..strokeCap = StrokeCap.round);
-      canvas.drawCircle(o - d * l * 0.6, 2.2, Paint()..color = const Color(0xFFFFE0A0));
+      canvas.drawCircle(o, l * 0.55 + 1, Paint()..color = c.withValues(alpha: 0.2 * (1 - near * 0.7)));
+      if (near > 0) {
+        // Llama, aletas y cuerpo.
+        canvas.drawPath(
+          Path()..addPolygon([
+            o - d * l * 0.46 + n * w,
+            o - d * l * (0.95 + 0.12 * math.sin(battle.time * 60)),
+            o - d * l * 0.46 - n * w,
+          ], true),
+          Paint()..color = const Color(0xFFFFC46B),
+        );
+        canvas.drawPath(
+          Path()..addPolygon([o - d * l * 0.18, o - d * l * 0.46 + n * w * 3.4, o - d * l * 0.46 - n * w * 3.4], true),
+          Paint()..color = const Color(0xFF7D8790),
+        );
+      }
+      canvas.drawLine(
+        o - d * l * 0.45,
+        o + d * l * 0.45,
+        _stroke(Color.lerp(c, const Color(0xFFE6EAEC), near)!, math.max(2.2, w * 2))..strokeCap = StrokeCap.round,
+      );
+      if (near > 0) {
+        canvas.drawLine(o + d * l * 0.2, o + d * l * 0.24, _stroke(c, w * 2));
+      } else {
+        canvas.drawCircle(o - d * l * 0.6, 1.8, Paint()..color = const Color(0xFFFFE0A0));
+      }
     }
     for (final i in battle.interceptors) {
-      canvas.drawCircle(cam.toScreen(i.pos), 2, Paint()..color = C.foam);
+      canvas.drawCircle(cam.toScreen(i.pos), math.max(1.7, cam.zoom), Paint()..color = C.foam);
     }
   }
 
@@ -331,7 +406,7 @@ class BattlePainter extends CustomPainter {
     final tf = <RSTransform>[], rects = <Rect>[], colors = <Color>[];
     const src = Rect.fromLTWH(0, 0, 64, 64);
     final minR = 1.6 / cam.zoom;
-    final view = (Offset.zero & cam.view).inflate(60);
+    final view = (Offset.zero & cam.screen).inflate(60);
     for (final p in list) {
       final o = cam.toScreen(V2(p.x, p.y));
       if (!view.contains(o)) continue;
@@ -348,22 +423,45 @@ class BattlePainter extends CustomPainter {
 
   // ------------------------------------------------------------------- rótulos
 
-  void _text(Canvas canvas, String s, Offset center, Color c, double size, {bool bold = false}) {
-    final p = TextPainter(
-      text: TextSpan(
-        text: s,
-        style: (bold ? T.strong : T.label).copyWith(
-          color: c,
-          fontSize: size,
-          shadows: const [
-            Shadow(color: Color(0xDD080B22), blurRadius: 4),
-            Shadow(color: Color(0xDD080B22), blurRadius: 2),
-          ],
-        ),
+  TextPainter _label(String s, Color c, double size, {bool bold = false}) => TextPainter(
+    text: TextSpan(
+      text: s,
+      style: (bold ? T.strong : T.label).copyWith(
+        color: c,
+        fontSize: size,
+        shadows: const [
+          Shadow(color: Color(0xDD080B22), blurRadius: 4),
+          Shadow(color: Color(0xDD080B22), blurRadius: 2),
+        ],
       ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+
+  void _text(Canvas canvas, String s, Offset center, Color c, double size, {bool bold = false}) {
+    final p = _label(s, c, size, bold: bold);
     p.paint(canvas, center - Offset(p.width / 2, p.height / 2));
+    p.dispose();
+  }
+
+  /// Nombre y barra de vida de algo que ocupa [r] píxeles alrededor de [o]. Se omite si no cabe.
+  void _name(Canvas canvas, String s, Offset o, double r, Color c, {double? health, bool must = false, Color? bar}) {
+    final p = _label(s, c, 14, bold: true);
+    final size = Size(math.max(p.width, 34), p.height + (health == null ? 0 : 6));
+    final at = _space.place(size, must: must, [
+      o + Offset(-size.width / 2, r + 4),
+      o + Offset(-size.width / 2, -r - 4 - size.height),
+      o + Offset(r + 6, -size.height / 2),
+      o + Offset(-r - 6 - size.width, -size.height / 2),
+    ]);
+    if (at != null) {
+      p.paint(canvas, at + Offset((size.width - p.width) / 2, 0));
+      if (health != null) {
+        final b = Rect.fromLTWH(at.dx + size.width / 2 - 17, at.dy + p.height + 1.5, 34, 3);
+        canvas.drawRect(b, Paint()..color = const Color(0xAA080B22));
+        canvas.drawRect(Rect.fromLTWH(b.left, b.top, b.width * health, b.height), Paint()..color = bar ?? c);
+      }
+    }
     p.dispose();
   }
 
@@ -384,29 +482,74 @@ class BattlePainter extends CustomPainter {
         canvas.drawRect(b, Paint()..color = const Color(0x99080B22));
         canvas.drawRect(Rect.fromLTWH(b.left, b.top, b.width * s.health, 3), Paint()..color = c);
       }
-      if (cam.zoom > 0.16 || on) _text(canvas, s.kind.label, o - Offset(0, r + 10), c, 14, bold: on);
+      _space.block(Rect.fromCircle(center: o, radius: r));
+      if (cam.zoom > 0.24 || on) _name(canvas, s.kind.label, o, r, c, must: on);
     }
   }
 
   void _labels(Canvas canvas) {
-    for (final s in battle.ships) {
-      if (!s.alive) continue;
-      final own = s.side == Side.auria;
-      if (!own && !battle.sees(Side.auria, s)) continue;
-      final o = cam.toScreen(s.pos);
-      final len = shownLength(s, cam.zoom);
-      final y = o.dy + math.max(len * 0.5 * math.sin(s.heading).abs(), s.cls.beam * len / s.cls.length / 2) + 13;
-      final c = own ? C.ally : C.alert;
-      _text(canvas, own ? s.name : s.cls.type.split(' ').first, Offset(o.dx, y), c, 14, bold: true);
-      final b = Rect.fromCenter(center: Offset(o.dx, y + 11), width: 40, height: 3.5);
-      canvas.drawRect(b, Paint()..color = const Color(0xAA080B22));
-      canvas.drawRect(Rect.fromLTWH(b.left, b.top, b.width * s.health, b.height), Paint()..color = own ? healthColor(s.health) : C.alert);
+    final seen = [
+      for (final s in battle.ships)
+        if (s.alive && (s.side == Side.auria || battle.sees(Side.auria, s))) s,
+    ];
+    final spots = {for (final s in seen) s: cam.toScreen(s.pos)};
+    // Alto y ancho que ocupa el barco según su rumbo.
+    double reach(Ship s) => math.max(shownLength(s, cam.zoom) * 0.5 * math.sin(s.heading).abs(), shownLength(s, cam.zoom) * 0.14) + 5;
+    for (final s in seen) {
+      final h = reach(s), w = math.max(shownLength(s, cam.zoom) * 0.5 * math.cos(s.heading).abs(), 6.0);
+      _space.block(Rect.fromCenter(center: spots[s]!, width: w * 1.6, height: h * 1.6));
+    }
+    // Primero lo elegido: si falta sitio, sobra lo demás.
+    seen.sort((a, b) => (sel.inspected == b ? 1 : 0) - (sel.inspected == a ? 1 : 0));
+    for (final s in seen) {
+      final own = s.side == Side.auria, o = spots[s]!;
+      _name(
+        canvas,
+        own ? s.name : s.cls.type.split(' ').first,
+        o,
+        reach(s),
+        own ? C.ally : C.alert,
+        health: s.health,
+        bar: own ? healthColor(s.health) : C.alert,
+        must: sel.inspected == s,
+      );
       if (own && s.radarOn) {
         // Pulso: recuerda que estás emitiendo.
-        final k = (battle.time * 0.45) % 1;
-        canvas.drawCircle(o, len * 0.4 + 60 * k, _stroke(C.ally.withValues(alpha: 0.4 * (1 - k)), 1.3));
+        final k = (sel.now * 0.45) % 1;
+        canvas.drawCircle(o, shownLength(s, cam.zoom) * 0.4 + 44 * k, _stroke(C.ally.withValues(alpha: 0.4 * (1 - k)), 1.3));
       }
     }
+  }
+
+  /// Flechas hacia lo que no cabe en la pantalla. Tocarlas lleva la cámara hasta allí.
+  void _edges(Canvas canvas) {
+    for (final (u, at, angle) in edgeMarks(battle, cam, hud)) {
+      final own = u.side == Side.auria, c = own ? C.ally : C.alert;
+      Glyphs.arrow(canvas, at, angle, c);
+      if (u is Ship) Glyphs.draw(canvas, u.cls.jets > 0 ? Glyphs.carrier : Glyphs.ship, at, own ? u.heading : 0, 20, c);
+    }
+  }
+
+  /// Orden que se está trazando con el dedo, y eco de la última.
+  void _gesture(Canvas canvas) {
+    if (sel.ping case (final at, final t) when sel.now - t < 0.7) {
+      final k = (sel.now - t) / 0.7;
+      canvas.drawCircle(cam.toScreen(at), 8 + 26 * k, _stroke(C.ally.withValues(alpha: 1 - k), 2.4));
+    }
+    final d = drag();
+    if (d == null) return;
+    final s = d.from as Ship, a = cam.toScreen(s.pos), foe = aimed?.call(d.to), c = foe == null ? C.ally : C.alert;
+    final len = (d.to - a).distance;
+    if (len < 8) return;
+    final dir = (d.to - a) / len;
+    canvas.drawLine(a, d.to, _stroke(c.withValues(alpha: 0.35), 9)..strokeCap = StrokeCap.round);
+    for (var k = (sel.now * 26) % 14; k < len; k += 14) {
+      canvas.drawLine(a + dir * k, a + dir * math.min(k + 7, len), _stroke(c, 2.6)..strokeCap = StrokeCap.round);
+    }
+    canvas.drawCircle(d.to, foe == null ? 15 : 30, _stroke(c, 2.6));
+    final m = s.pos.dist(cam.toWorld(d.to));
+    // El rótulo va por encima del dedo, no debajo.
+    _text(canvas, foe == null ? '${km(m)}, ${(m / s.cls.speed).round()} s' : 'Atacar', d.to - const Offset(0, 58), C.foam, 18, bold: true);
   }
 
   void _contacts(Canvas canvas, double t) {
@@ -414,14 +557,15 @@ class BattlePainter extends CustomPainter {
       if (tr.firm || !u.alive) return;
       final o = cam.toScreen(tr.pos);
       final fade = tr.age <= 0 ? 1.0 : (1 - tr.age / 16).clamp(0.25, 1.0);
-      final r = math.max(420 * cam.zoom, 20.0);
+      final r = math.max(420 * cam.zoom, 15.0);
       canvas.drawCircle(o, r, Paint()..color = C.alert.withValues(alpha: 0.09 * fade));
       _dashed(canvas, o, r, C.alert.withValues(alpha: 0.75 * fade), w: 1.5);
       final d = Path()
-        ..addPolygon([o + const Offset(0, -9), o + const Offset(9, 0), o + const Offset(0, 9), o + const Offset(-9, 0)], true);
+        ..addPolygon([o + const Offset(0, -7), o + const Offset(7, 0), o + const Offset(0, 7), o + const Offset(-7, 0)], true);
       canvas.drawPath(d, Paint()..color = const Color(0xAA080B22));
       canvas.drawPath(d, _stroke(sel.inspected == u ? C.yellow : C.alert, 1.8));
-      _text(canvas, tr.identified ? (u as Ship).cls.type.split(' ').first : '¿?', o + const Offset(0, 20), C.alert, 14, bold: true);
+      _space.block(Rect.fromCircle(center: o, radius: 8));
+      _name(canvas, tr.identified ? (u as Ship).cls.type.split(' ').first : '¿?', o, 8, C.alert, must: sel.inspected == u);
     });
   }
 

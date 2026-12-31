@@ -2,6 +2,7 @@
 
 Uso: python cities.py ZONA CARPETA_DE_DATOS [región ...]
 Salida: assets/theater/regions/REGIÓN.webp (campo de batalla) y REGIÓN_card.webp (mapa y ficha), con el mar transparente.
+REGIÓN.vec son los mismos trazos del campo de batalla en vectores, para acercarse sin que se emborrone.
 """
 import math
 import sys
@@ -16,7 +17,7 @@ from scipy.ndimage import gaussian_filter
 from shapely.affinity import affine_transform, translate
 
 sys.path.insert(0, str(Path(__file__).parent))
-from geo import ROOT, Frame, Pen, grain, polygons, rgb, schematic  # noqa: E402
+from geo import ROOT, Frame, Pen, Tape, grain, polygons, rgb, schematic  # noqa: E402
 from render_map import coast, frame  # noqa: E402
 from zones import ZONES  # noqa: E402
 
@@ -142,6 +143,8 @@ class City:
     # --------------------------------------------------------------- suelo
     def ground(self):
         d, K = self.d, Pen.K
+        Pen.tape.geom(translate(self.land, 9, 13), (16, 18, 34), 150)
+        Pen.tape.geom(self.land, GROUND)
         under = Image.new("L", self.im.size, 0)
         Pen(under).geom(translate(self.land, 9, 13), 150, 0)
         self.im.paste((16, 18, 34), (0, 0), under)
@@ -195,6 +198,7 @@ class City:
     def fill(self, g, c, alpha=1.0):
         m = Image.new("L", self.im.size, 0)
         Pen(m).geom(g, round(255 * alpha), 0)
+        Pen.tape.geom(g, c, round(255 * alpha))
         solid = Image.new("RGBA", self.im.size, (*c, 255))
         keep = self.im.getchannel("A")
         self.im.paste(solid, (0, 0), m)
@@ -203,6 +207,7 @@ class City:
 
     def drop(self, g, strength, blur):
         """Sombra proyectada sobre lo ya dibujado."""
+        Pen.tape.geom(g.intersection(self.land), INK, round(strength * 0.8))
         m = Image.new("L", (W, H), 0)
         k, Pen.K = Pen.K, 1
         Pen(m).geom(g, strength, 0)
@@ -456,6 +461,8 @@ class City:
 
     def finish(self):
         shade = shapely.union_all([g.buffer(0) for g in self.shadow]) if self.shadow else shapely.Polygon()
+        Pen.tape.geom(shade.intersection(self.land), INK, 196)
+        Pen.tape.geom(shade.difference(self.land), INK, 122)
         # también sobre el agua, para que muelles y barcos se apoyen
         m = Image.new("L", self.im.size, 0)
         Pen(m).geom(shade, 196, 0)
@@ -509,6 +516,7 @@ def card(im, seed, city):
 
 
 def build(name, rid, data):
+    Pen.tape = Tape()
     c = City(ZONES[name], rid, data)
     c.ground()
     c.roads()
@@ -522,6 +530,8 @@ def build(name, rid, data):
     out = ROOT / "assets/theater/regions"
     out.mkdir(parents=True, exist_ok=True)
     im.save(out / f"{rid}.webp", quality=84, method=4)
+    Pen.tape.save(out / f"{rid}.vec")
+    Pen.tape = None
     if c.r["city"] and c.r["port"]:
         card(im, len(rid), c).save(out / f"{rid}_card.webp", quality=86, method=4)
     return f"{rid}: {(out / f'{rid}.webp').stat().st_size // 1024} KB"

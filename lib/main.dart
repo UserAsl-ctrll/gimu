@@ -86,6 +86,7 @@ class _GameFlowState extends State<GameFlow> {
     final images = await GameImages.load((p) {
       if (mounted) setState(() => _progress = p);
     });
+    await images.loadArt(_map.image, background: C.navy);
     if (!mounted) return;
     setState(() {
       _saved = saved;
@@ -184,7 +185,7 @@ class _GameFlowState extends State<GameFlow> {
         onRetry: _beforeFight == null || _report!.outcome != Outcome.defeat
             ? null
             : () {
-                _c = Campaign.decode(_map, _beforeFight)!;
+                _c = Campaign.decode(_map, _beforeFight)!..flags.addAll(_c.flags.where((f) => f == BattleScreenState.taught));
                 _go(_resume);
               },
       ),

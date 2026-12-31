@@ -161,6 +161,15 @@ class Battle {
     return group.length;
   }
 
+  /// Misiles que se suelen lanzar por barco contra [t].
+  static int usual(Unit t) => t is Site ? 3 : 4;
+
+  /// Andanada habitual: todos los que ahora mismo pueden disparar contra [t].
+  Map<Ship, int> volley(Unit t) => {
+    for (final s in fleet(Side.auria))
+      if (s.asm > 0 && cannotFire(s, t) == null) s: math.min(usual(t), math.min(s.asm, s.cls.salvo)),
+  };
+
   String? cannotLaunch(Ship s, FlightTask task) {
     final heli = task == FlightTask.scout;
     if (heli ? s.helis <= 0 : s.jets < 2) return heli ? 'Helicóptero fuera' : 'Sin aviones listos';

@@ -169,12 +169,14 @@ class MapStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: 190,
+    // En el móvil manda la decisión: tiene que caber sin deslizar.
+    height: MediaQuery.sizeOf(context).height < 900 && MediaQuery.sizeOf(context).width < 760 ? 96 : 190,
     child: LayoutBuilder(
       builder: (_, box) {
         final p = map.lonLat(chapter.lon, chapter.lat);
         final w = map.size.x * _zoom, h = map.size.y * _zoom;
-        final left = (box.maxWidth / 2 - p.x * _zoom).clamp(box.maxWidth - w, 0.0), top = (95 - p.y * _zoom).clamp(190 - h, 0.0);
+        final left = (box.maxWidth / 2 - p.x * _zoom).clamp(box.maxWidth - w, 0.0),
+            top = (box.maxHeight / 2 - p.y * _zoom).clamp(box.maxHeight - h, 0.0);
         return ClipRect(
           child: Stack(
             children: [

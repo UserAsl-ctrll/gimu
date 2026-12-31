@@ -16,6 +16,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final img = await GameImages.load((_) {});
   final map = Theater(jsonDecode(await rootBundle.loadString(Theater.asset)));
+  await img.loadArt(map.image, background: C.navy);
   final c = Campaign(map)
     ..done.addAll([0, 1])
     ..victories = 1;
@@ -44,5 +45,5 @@ Future<void> main() async {
   await Future<void>.delayed(const Duration(seconds: 1));
   final s = key.currentState!;
   if (q['card'] case final id?) s.select(w.bases[id] ?? w.groups[1]);
-  if (q['zoom'] case final z?) s.view.centerOn(w.pos, zoom: double.parse(z));
+  if (q['zoom'] case final z?) s.view.look(w.pos, zoom: double.parse(z));
 }

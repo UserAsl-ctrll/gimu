@@ -59,16 +59,22 @@ void main() {
         await until(find.text('A sus puestos'));
         await tap('A sus puestos');
         final s = t.state<BattleScreenState>(find.byType(BattleScreen));
+        if (find.text('Saltar').evaluate().isNotEmpty) await tap('Saltar');
+        expect(s.speed, 1);
         // Abre la ficha de cada unidad propia y enemiga en todas sus pestañas.
         for (final u in [...s.battle.ships, ...s.battle.sites]) {
           s.sel.inspected = u;
           s.changed();
           await t.pump(const Duration(milliseconds: 50));
+          s.openCard();
+          await t.pump(const Duration(milliseconds: 50));
           for (final tab in ['Barco', 'Historia']) {
             if (find.text(tab).evaluate().isNotEmpty) await tap(tab);
           }
         }
-        s.closeCard();
+        s
+          ..closeCard()
+          ..closeCard();
         await t.pump(const Duration(milliseconds: 200));
         if (o == Outcome.defeat) {
           for (final x in s.battle.fleet(Side.auria).toList()) {
@@ -110,7 +116,12 @@ void main() {
       await tap('Abrir el mapa del Estrecho');
       await tap('Mantener el rumbo');
       await tap('Seguir');
-      await tap('Tomar el mando'); // ayuda del mapa
+      await tap('Tomar el mando'); // misión
+      await tap('Saltar'); // tutorial
+      await t.tap(find.byIcon(Icons.question_mark));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('Repetir el tutorial'), findsOneWidget);
+      await tap('Seguir');
 
       // Mapa: fichas de todas las bases y grupos, zoom y órdenes.
       final s = map(), w = s.war;
@@ -126,16 +137,20 @@ void main() {
       }
       s.select(null);
       for (final k in [8.0, 0.01, 3.0]) {
-        s.view.zoomBy(k, const Offset(20, 30));
+        s.view.zoomAt(k, const Offset(20, 30));
         await t.pump(const Duration(milliseconds: 100));
-        final a = s.view.toMap(Offset.zero), b = s.view.toMap(size.bottomRight(Offset.zero));
-        expect(a.x > -0.01 && a.y > -0.01 && b.x < w.map.size.x + 0.01 && b.y < w.map.size.y + 0.01, isTrue, reason: 'fuera de la carta');
+        final v = s.view.visible, lo = w.map.min, hi = w.map.max;
+        expect(
+          v.left >= lo.x - 0.01 && v.top >= lo.y - 0.01 && v.right <= hi.x + 0.01 && v.bottom <= hi.y + 0.01,
+          isTrue,
+          reason: 'fuera de la carta',
+        );
       }
-      await tap('Radar en silencio');
+      await tap('Radar');
       expect(w.radar, isTrue);
       await tap('Reconocer');
       await tap('Reconocer');
-      await tap('Enviar grano a Dubái');
+      await tap('Enviar grano');
       expect(w.convoys, isNotEmpty);
 
       // Los tres encuentros en la mar caben y se resuelven.
@@ -165,7 +180,7 @@ void main() {
       await tap('Continuar');
       await tap('Tratarlo como a un náufrago');
       await tap('Seguir');
-      await tap('Entrar en Jasab');
+      await tap('Puerto');
       if (find.text('Barco').evaluate().isEmpty) await t.drag(find.byType(ListView), const Offset(0, -300));
       await t.pump();
       for (final tab in ['Barco', 'Historia', 'Pertrechos']) {

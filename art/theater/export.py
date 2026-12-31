@@ -68,6 +68,7 @@ def main(name, data):
         name=z["name"], image=f"assets/theater/{name}.webp", width=W, height=H, kmPerPixel=round(f.km_px, 5), start=at(*z["start"]),
         geo=[z["box"][0], float(merc(z["box"][3])), f.w / (z["box"][2] - z["box"][0]), f.h / float(merc(z["box"][3]) - merc(z["box"][1])), MARGIN],
         places=[dict(name=p[0], at=at(p[1], p[2]), kind=p[3], rank=p[4], side=p[5]) for p in z["places"]],
+        seas=[dict(rows=t[0], at=at(t[1], t[2]), size=t[3]) for t in z["seas"]],
         sea=grid(sea, CELL), field=list(FIELD), regions=regions,
     )
     out = ROOT / "assets/theater" / f"{name}.json"

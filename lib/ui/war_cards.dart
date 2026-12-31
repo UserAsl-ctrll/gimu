@@ -9,6 +9,7 @@ import '../sim/scenario.dart';
 import '../sim/specs.dart';
 import '../sim/theater.dart';
 import '../sim/units.dart';
+import 'coach.dart';
 import 'theme.dart';
 import 'war_painter.dart';
 import 'war_screen.dart';
@@ -19,14 +20,14 @@ class _Sheet extends StatelessWidget {
     required this.title,
     required this.sub,
     required this.color,
-    required this.onClose,
+    required this.host,
     required this.children,
     this.hero,
     this.actions = const [],
   });
   final String title, sub;
   final Color color;
-  final VoidCallback onClose;
+  final WarScreenState host;
   final Widget? hero;
   final List<Widget> children, actions;
 
@@ -39,26 +40,30 @@ class _Sheet extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 4, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title.toUpperCase(), style: T.map.copyWith(color: C.gold, fontSize: 24, letterSpacing: 3)),
-                      const SizedBox(height: 2),
-                      Text(sub, style: T.label.copyWith(color: color)),
-                    ],
+          SheetGrip(
+            onUp: () => host.expand(true),
+            onDown: () => host.expand(false),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 4, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title.toUpperCase(), style: T.map.copyWith(color: C.gold, fontSize: 24, letterSpacing: 3)),
+                        const SizedBox(height: 2),
+                        Text(sub, style: T.label.copyWith(color: color)),
+                      ],
+                    ),
                   ),
-                ),
-                IconButton(
-                  onPressed: onClose,
-                  icon: const Icon(Icons.close, color: C.foam),
-                  tooltip: 'Cerrar ficha',
-                ),
-              ],
+                  IconButton(
+                    onPressed: () => host.select(null),
+                    icon: const Icon(Icons.close, color: C.foam),
+                    tooltip: 'Cerrar ficha',
+                  ),
+                ],
+              ),
             ),
           ),
           Expanded(
@@ -197,7 +202,7 @@ class BaseCard extends StatelessWidget {
       title: d.name,
       sub: '${d.kind}. ${base.owner.label}',
       color: ownerColor(base.owner),
-      onClose: () => host.select(null),
+      host: host,
       hero: Container(color: C.navy, padding: const EdgeInsets.symmetric(vertical: 6), child: _Miniature(r, 'Miniatura de ${d.name}')),
       actions: [
         if (enemy)
@@ -269,7 +274,7 @@ class GroupCard extends StatelessWidget {
       title: group.known ? group.name : 'Contacto',
       sub: s == null || h < 1 ? 'A la vista' : (s.firm ? 'Visto hace $h h' : 'Radar oído hace $h h'),
       color: C.vorn,
-      onClose: () => host.select(null),
+      host: host,
       actions: [
         _go(
           'Ir a por ellos',
@@ -395,21 +400,27 @@ class ContactPanel extends StatelessWidget {
 }
 
 class HelpPanel extends StatelessWidget {
-  const HelpPanel({super.key, required this.onDone});
-  final VoidCallback onDone;
+  const HelpPanel({super.key, required this.first, required this.onDone, required this.onLessons});
+
+  /// Al empezar basta con la misión: el resto lo enseña el tutorial.
+  final bool first;
+  final VoidCallback onDone, onLessons;
 
   @override
   Widget build(BuildContext context) => _Modal(
     title: 'Abre el Estrecho',
     children: [
-      for (final (h, t) in const [
-        ('Tu misión', 'Libera Bandar Abbas antes de que Dubái se quede sin comida.'),
-        ('Mover la flota', 'Toca el mar. Toca una ciudad o un barco para ver su ficha y dar órdenes.'),
-        ('Que no te vean', 'Los círculos rojos son lo que vigila Vorn. Con el radar encendido ves más lejos, pero te oyen.'),
-        ('Ganar tiempo', 'Envía grano a Dubái y corta los convoyes que alimentan las bases de Vorn.'),
-      ]) ...[Text(h, style: T.strong.copyWith(color: C.gold)), _body(t), const SizedBox(height: 10)],
-      const SizedBox(height: 4),
-      _go('Tomar el mando', onTap: onDone),
+      _body('Libera Bandar Abbas antes de que Dubái se quede sin comida.'),
+      if (!first)
+        for (final (h, t) in const [
+          ('Moverte', 'Arrastra desde la flota, o toca el mar.'),
+          ('Mirar', 'Toca una ciudad o un barco para abrir su ficha.'),
+          ('Ocultarte', 'Los círculos rojos son lo que vigila Vorn. Con el radar encendido ves más lejos, pero te oyen.'),
+          ('Ganar tiempo', 'Envía grano a Dubái y corta los convoyes que alimentan las bases de Vorn.'),
+        ]) ...[const SizedBox(height: 10), Text(h, style: T.strong.copyWith(color: C.gold)), _body(t)],
+      const SizedBox(height: 18),
+      _go(first ? 'Tomar el mando' : 'Seguir', onTap: onDone),
+      if (!first) ...[const SizedBox(height: 8), _go('Repetir el tutorial', filled: false, onTap: onLessons)],
     ],
   );
 }

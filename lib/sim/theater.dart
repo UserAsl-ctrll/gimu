@@ -26,6 +26,14 @@ class Place {
   final String side;
 }
 
+/// Nombre de un mar, en renglones. [height] es el alto de letra en píxeles del mapa.
+class SeaName {
+  SeaName(Map<String, dynamic> j) : rows = List.from(j['rows']), at = _v(j['at']), height = (j['size'] as num).toDouble();
+  final List<String> rows;
+  final V2 at;
+  final double height;
+}
+
 /// Ventana real de 36 × 24 km: terreno del combate y miniatura de la ciudad.
 class Region {
   Region(this.id, Map<String, dynamic> j)
@@ -68,6 +76,7 @@ class Theater {
       field = _v(j['field']),
       _geo = [for (final v in j['geo']) (v as num).toDouble()],
       places = [for (final p in j['places']) Place(p)],
+      seas = [for (final s in j['seas']) SeaName(s)],
       sea = Terrain.fromJson(j['sea']),
       regions = {for (final MapEntry(:key, :value) in (j['regions'] as Map<String, dynamic>).entries) key: Region(key, value)};
 
@@ -82,8 +91,13 @@ class Theater {
   final V2 size, start, field;
   final double kmPerPixel;
   final List<Place> places;
+  final List<SeaName> seas;
   final Terrain sea;
   final Map<String, Region> regions;
+
+  /// Esquinas de la carta sin su marco: lo que se puede ver y navegar.
+  V2 get min => V2(_geo[4], _geo[4]);
+  V2 get max => size - min;
 
   /// Coordenadas geográficas a píxeles del mapa.
   V2 lonLat(double lon, double lat) =>

@@ -1,7 +1,7 @@
 """Dibuja el mapa estratégico: cartel en azul, blanco y oro.
 
 Uso: python render_map.py ZONA CARPETA_DE_DATOS
-Salida: assets/theater/ZONA.webp
+Salida: assets/theater/ZONA.webp y ZONA.vec (los mismos trazos en vectores, para acercarse)
 """
 import math
 import sys
@@ -13,7 +13,7 @@ from PIL import Image
 from scipy.ndimage import distance_transform_edt, gaussian_filter
 
 sys.path.insert(0, str(Path(__file__).parent))
-from geo import ROOT, Frame, Pen, faceted, font, grain, rgb, schematic  # noqa: E402
+from geo import ROOT, Frame, Pen, Tape, faceted, font, grain, rgb, schematic  # noqa: E402
 from zones import ZONES  # noqa: E402
 
 W, MARGIN = 4096, 96
@@ -68,6 +68,7 @@ def main(name, data):
     k = Pen.K
     im = Image.new("RGB", (W * k, H * k), NAVY)
     d = Pen(im)
+    Pen.tape = tape = Tape()
     move = lambda g: shapely.transform(g, lambda a: a + MARGIN)
     base = move(coast(z, f, data).intersection(shapely.box(0, 0, f.w, f.h)))
 
@@ -139,18 +140,8 @@ def main(name, data):
             busy.append((x, y, 330))
             waves += 1
 
-    for rows, lon, lat, size in z["seas"]:
-        x, y = (float(v) + MARGIN for v in f.xy(lon, lat))
-        fo = font(size * k)
-        for i, row in enumerate(rows):
-            gap = size * 0.13 * k
-            total = sum(fo.getlength(c) + gap for c in row) - gap
-            cx = x * k - total / 2
-            for c in row:
-                d.text((cx, (y + i * size * 1.08) * k), c, font=fo, fill=GOLD, anchor="ls")
-                cx += fo.getlength(c) + gap
-
-    # marco
+    # marco: el juego no lo enseña, así que no va en los vectores
+    Pen.tape = None
     im.paste(NAVY, (0, 0, W * k, MARGIN * k)), im.paste(NAVY, (0, (H - MARGIN) * k, W * k, H * k))
     im.paste(NAVY, (0, 0, MARGIN * k, H * k)), im.paste(NAVY, ((W - MARGIN) * k, 0, W * k, H * k))
     d.path([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], GOLD, 3, closed=True)
@@ -168,6 +159,7 @@ def main(name, data):
     out = ROOT / "assets/theater"
     out.mkdir(parents=True, exist_ok=True)
     im.save(out / f"{name}.webp", quality=88, method=4)
+    tape.save(out / f"{name}.vec")
     print(im.size, (out / f"{name}.webp").stat().st_size // 1024, "KB")
 
 

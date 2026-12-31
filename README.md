@@ -18,6 +18,17 @@ Mandas el Grupo Siete: tres barcos y el Estrecho de Ormuz bloqueado. Libera Band
 - **Saturar.** Cuatro misiles se derriban; ocho hacen daño; dieciséis hunden. Las andanadas conjuntas llegan a la vez.
 - **Aguantar.** Fuego, inundación y averías por zonas. Los daños siguen ahí en el siguiente combate, los tuyos y los suyos.
 
+**Con los dedos:**
+
+| Gesto | En el mapa | En combate |
+|---|---|---|
+| Arrastrar el mapa, pellizcar | Moverse y acercarse | Igual |
+| Arrastrar desde un barco | Poner rumbo, o perseguir a un grupo | Mover, o elegir un blanco |
+| Tocar | Abrir la ficha de una ciudad o un grupo | Ficha rápida; deslizar arriba la abre entera |
+| Tocar una flecha del borde | | Ir hasta ese barco |
+
+De lejos se ven iconos; de cerca, cada barco y avión con su detalle.
+
 Tus decisiones cambian la guerra y cuál de los seis finales te toca. La geografía es real; los países, las personas y la guerra son ficticios.
 
 ## Estructura
@@ -27,8 +38,10 @@ Tus decisiones cambian la guerra y cuál de los seis finales te toca. La geograf
 | `lib/sim/` | Simulación en Dart puro, sin Flutter y determinista. |
 | `lib/campaign/` | La guerra en el mapa (`war.dart`), las bases (`bases.dart`), la partida y el guion (`story.dart`). |
 | `lib/ui/` | Pantallas, mapa, combate, efectos y fichas. |
+| `lib/ui/map_view.dart` | La cámara y los gestos, los mismos para el mapa y el combate. La cámara nunca enseña nada fuera del mapa. |
+| `lib/ui/coach.dart` | El tutorial: una lista de pasos que se superan haciéndolos. |
 | `art/` | Barcos, mar, mapa y ciudades como código. Blender genera planta y perfil de cada barco del mismo modelo. |
-| `test/` | Reglas, equilibrio (partidas automáticas) y campaña completa por la interfaz. |
+| `test/` | Reglas, equilibrio (partidas automáticas) y campaña completa por la interfaz y gestos en pantalla de móvil. |
 
 ## Comandos
 
@@ -52,6 +65,8 @@ python art/theater/render_map.py ormuz DATOS     # la carta azul
 python art/theater/cities.py ormuz DATOS         # ciudades y puertos en miniatura
 python art/theater/export.py ormuz DATOS         # mar navegable y objetivos; siempre el último
 ```
+
+Cada dibujo sale dos veces: una imagen (`.webp`) para verlo de lejos y sus vectores (`.vec`) para verlo nítido de cerca.
 
 La misma miniatura es la ciudad del mapa, la foto de su ficha y el terreno del combate.
 

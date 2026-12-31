@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 
 import '../sim/specs.dart';
+import 'vector_art.dart';
 
 /// Imágenes decodificadas para el lienzo táctico.
 class GameImages {
@@ -29,13 +30,44 @@ class GameImages {
     return (await codec.getNextFrame()).image;
   }
 
+  /// Como [decode], con los bordes desvanecidos: la ciudad se funde con el mapa.
+  static Future<ui.Image> soft(String path, {required int width}) async {
+    final im = await decode(path, width: width), w = im.width.toDouble(), h = im.height.toDouble();
+    final rec = ui.PictureRecorder(), c = ui.Canvas(rec)..drawImage(im, ui.Offset.zero, ui.Paint());
+    for (final to in [ui.Offset(w, 0), ui.Offset(0, h)]) {
+      c.drawRect(
+        ui.Rect.fromLTWH(0, 0, w, h),
+        ui.Paint()
+          ..blendMode = ui.BlendMode.dstIn
+          ..shader = ui.Gradient.linear(
+            ui.Offset.zero,
+            to,
+            const [ui.Color(0x00000000), ui.Color(0xFF000000), ui.Color(0xFF000000), ui.Color(0x00000000)],
+            const [0, 0.14, 0.86, 1],
+          ),
+      );
+    }
+    final out = await rec.endRecording().toImage(im.width, im.height);
+    im.dispose();
+    return out;
+  }
+
+  final Map<String, VectorArt> _art = {};
+
+  /// El mismo dibujo que la imagen [path], en vectores, para verlo de cerca.
+  VectorArt art(String path) => _art[path]!;
+
+  Future<void> loadArt(String path, {ui.Color? background}) async =>
+      _art[path] ??= VectorArt(await rootBundle.load(path.replaceFirst('.webp', '.vec')), background: background);
+
   String? _ground;
 
   /// Terreno del combate: es grande, así que solo hay uno en memoria.
   Future<void> loadGround(String path) async {
     if (_ground == path) return;
-    final next = await decode(path);
+    final (next, _) = await (decode(path), loadArt(path)).wait;
     _map.remove(_ground)?.dispose();
+    _art.remove(_ground)?.dispose();
     _map[path] = next;
     _ground = path;
   }

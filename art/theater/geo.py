@@ -1,6 +1,7 @@
 """Datos geográficos de una zona proyectados a píxeles, y su versión esquemática."""
 import json
 import math
+import struct
 from collections import defaultdict
 from pathlib import Path
 
@@ -198,13 +199,63 @@ def grain(im, amount, seed=3):
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), im.mode)
 
 
+class Tape:
+    """Graba el dibujo como vectores. El juego lo usa al acercar, para que todo siga nítido.
+
+    Formato (little-endian): n.º de colores u16, colores ARGB u32 y órdenes hasta el final.
+    Orden: tipo u8, color u16, grosor u16 (1/8 px) y contornos u8, cada uno con n u16 y sus puntos
+    i16 (1/8 px desde ORIGIN). Lo lee lib/ui/vector_art.dart.
+    """
+
+    FILL, LINE, DOTS, SEGMENTS = range(4)
+    ORIGIN = 2048
+
+    def __init__(self):
+        self.colors, self.ops = {}, []
+
+    def add(self, kind, color, rings, width=0, alpha=255):
+        argb = alpha << 24 | color[0] << 16 | color[1] << 8 | color[2]
+        rings = [np.clip(np.round((np.asarray(r, float)[:, :2] - self.ORIGIN) * 8), -32768, 32767).astype("<i2") for r in rings]
+        if kind == self.LINE and len(rings[0]) == 2:
+            kind = self.SEGMENTS
+        key = (kind, self.colors.setdefault(argb, len(self.colors)), round(width * 8))
+        if kind in (self.DOTS, self.SEGMENTS):  # las marcas iguales y vecinas van en una sola orden
+            for op in self.ops[-3:]:
+                if op[0] not in (self.DOTS, self.SEGMENTS):
+                    continue
+                if op[:3] == [*key] and abs(op[3][0][0] - rings[0][0]).max() < 1600 and len(op[3]) < 400:
+                    op[3].append(rings[0])
+                    return
+        self.ops.append([*key, rings])
+
+    def geom(self, g, color, alpha=255):
+        for p in polygons(g):
+            rings = [shapely.get_coordinates(r) for r in (p.exterior, *p.interiors)]
+            self.add(self.FILL, color, rings[:255], alpha=alpha)
+
+    def save(self, path):
+        out = [struct.pack("<H", len(self.colors)), *(struct.pack("<I", c) for c in self.colors)]
+        for kind, color, width, rings in self.ops:
+            if kind in (self.DOTS, self.SEGMENTS):
+                rings = [np.vstack(rings)]
+            out.append(struct.pack("<BHHB", kind, color, width, len(rings)))
+            out += [struct.pack("<H", len(r)) + r.tobytes() for r in rings]
+        path.write_bytes(b"".join(out))
+
+
 class Pen(ImageDraw.ImageDraw):
-    """Dibujo a doble resolución con las coordenadas finales."""
+    """Dibujo a doble resolución con las coordenadas finales. Lo pintado en color también va a la cinta."""
 
     K = 2
+    tape = None
+
+    def _rec(self, *a, **k):
+        if Pen.tape and self.mode != "L":
+            Pen.tape.add(*a, **k)
 
     def path(self, pts, fill, width, closed=False):
         p = [(x * self.K, y * self.K) for x, y in (list(pts) + [pts[0]] if closed else pts)]
+        self._rec(Tape.LINE, fill, [list(pts) + [pts[0]] if closed else pts], width)
         w = width * self.K
         self.line(p, fill=fill, width=round(w), joint="curve")
         if w > 3:
@@ -212,14 +263,19 @@ class Pen(ImageDraw.ImageDraw):
                 self.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill=fill)
 
     def shape(self, pts, fill):
+        self._rec(Tape.FILL, fill, [pts])
         self.polygon([(x * self.K, y * self.K) for x, y in pts], fill=fill)
 
     def dot(self, x, y, r, fill):
+        self._rec(Tape.DOTS, fill, [[(x, y)]], 2 * r)
         k = self.K
         self.ellipse([(x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k], fill=fill)
 
     def geom(self, g, fill, hole):
+        if Pen.tape and self.mode != "L":
+            Pen.tape.geom(g, fill)
+        k = self.K
         for p in polygons(g):
-            self.shape(shapely.get_coordinates(p.exterior), fill)
+            self.polygon([(x * k, y * k) for x, y in shapely.get_coordinates(p.exterior)], fill=fill)
             for r in p.interiors:
-                self.shape(shapely.get_coordinates(r), hole)
+                self.polygon([(x * k, y * k) for x, y in shapely.get_coordinates(r)], fill=hole)
