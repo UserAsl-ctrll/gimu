@@ -8,14 +8,18 @@ import 'vector_art.dart';
 
 /// Imágenes decodificadas para el lienzo táctico.
 class GameImages {
-  GameImages._(this._map, this.puff);
+  GameImages._(this._map, this._sprites, this.puff);
 
   final Map<String, ui.Image> _map;
+  final Map<String, Sprite> _sprites;
 
   /// Mancha suave blanca: humo, fuego y espuma se tiñen a partir de ella.
   final ui.Image puff;
 
   ui.Image operator [](String path) => _map[path]!;
+
+  /// Barco o aeronave vistos desde arriba.
+  Sprite sprite(String path) => _sprites[path]!;
 
   static final paths = [
     for (final c in shipClasses) c.topImage,
@@ -23,6 +27,7 @@ class GameImages {
     'assets/ships/heli_top.webp',
     'assets/world/sea.webp',
     'assets/world/glint.webp',
+    'assets/world/wake.webp',
   ];
 
   static Future<ui.Image> decode(String path, {int? width}) async {
@@ -74,13 +79,13 @@ class GameImages {
   }
 
   static Future<GameImages> load(void Function(double) progress) async {
-    final map = <String, ui.Image>{};
+    final map = <String, ui.Image>{}, sprites = <String, Sprite>{};
     await Future.wait([
       for (final p in paths)
         () async {
           final im = await decode(p);
-          map[p] = p.endsWith('_top.webp') ? await Sprites.light(im) : im;
-          progress(map.length / paths.length);
+          p.endsWith('_top.webp') ? sprites[p] = await Sprite.of(im) : map[p] = im;
+          progress((map.length + sprites.length) / paths.length);
         }(),
     ]);
     final rec = ui.PictureRecorder();
@@ -95,6 +100,6 @@ class GameImages {
           const [0, 0.45, 1],
         ),
     );
-    return GameImages._(map, await rec.endRecording().toImage(64, 64));
+    return GameImages._(map, sprites, await rec.endRecording().toImage(64, 64));
   }
 }

@@ -139,6 +139,9 @@ class Contact {
 
   /// Atacan al convoy de grano que proteges.
   final bool escort;
+
+  /// Mercantes solos: no hay combate, hay que decidir qué se hace con ellos.
+  bool get unarmed => kind == ContactKind.convoy && foes.isEmpty;
 }
 
 enum WarEventKind { info, alert, good, bad }
@@ -394,6 +397,24 @@ class War {
     }
     return from;
   }
+
+  /// Punto de [r] al que llegaría [from] tras [d], sin tocar la ruta.
+  static V2 _ahead(V2 from, List<V2> r, double d) {
+    for (final p in r) {
+      final l = from.dist(p);
+      if (l > d) return from.toward(p, d);
+      d -= l;
+      from = p;
+    }
+    return from;
+  }
+
+  double _speedOf(Group g) => g.hunting && g.rest <= hours ? Rule.huntSpeed : Rule.patrolSpeed;
+
+  // El reloj avanza a pasos; para dibujar, cada cosa se adelanta lo que falta del siguiente.
+  V2 get posNow => _ahead(pos, route, _px(Rule.fleetSpeed * _acc));
+  V2 groupNow(Group g) => _ahead(g.pos, g.route, _px(_speedOf(g) * _acc));
+  V2 convoyNow(Convoy c) => _ahead(c.pos, c.route, _px(Rule.convoySpeed * _acc));
 
   void _moveFleet(double dt) {
     if (chase case final g?) {

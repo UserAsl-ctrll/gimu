@@ -75,8 +75,8 @@ class CoachBanner extends StatelessWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 460),
       child: Material(
-        color: C.gold,
-        borderRadius: BorderRadius.circular(5),
+        color: hudBack,
+        shape: const Border(left: BorderSide(color: C.gold, width: 3)),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 10, 6, 2),
           child: Column(
@@ -85,24 +85,28 @@ class CoachBanner extends StatelessWidget {
             children: [
               Padding(
                 padding: const EdgeInsets.only(right: 8),
-                child: Text(s.text, style: T.strong.copyWith(color: C.navyDeep, fontSize: 18, height: 1.25)),
+                child: Text(s.text, style: T.strong.copyWith(color: C.foam, height: 1.25)),
               ),
               ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 36),
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text('${coach.index + 1} de ${coach.steps.length}', style: T.label.copyWith(color: C.navyDeep, fontSize: 15)),
+                      child: Text(
+                        '${coach.index + 1} de ${coach.steps.length}',
+                        maxLines: 1,
+                        style: T.label.copyWith(color: C.mute, fontSize: 15),
+                      ),
                     ),
                     if (coach.index < coach.steps.length - 1)
                       TextButton(
                         onPressed: onSkip,
-                        child: Text('Saltar', style: T.label.copyWith(color: C.navyDeep)),
+                        child: Text('Saltar', style: T.label.copyWith(color: C.mute)),
                       ),
                     if (s.done == null)
                       TextButton(
                         onPressed: onNext,
-                        child: Text('Entendido', style: T.strong.copyWith(color: C.navyDeep)),
+                        child: Text('Entendido', style: T.strong.copyWith(color: C.gold)),
                       ),
                   ],
                 ),
@@ -128,7 +132,7 @@ class CoachPainter extends CustomPainter {
     final line = Paint()
       ..color = C.gold
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
+      ..strokeWidth = 1.6
       ..strokeCap = StrokeCap.round;
     // Si no se ve lo que hay que tocar, una flecha dice hacia dónde está.
     final at = s.target?.call()?.center ?? s.drag?.call()?.$1;
@@ -145,8 +149,8 @@ class CoachPainter extends CustomPainter {
       final k = (t % 2.2) / 1.5, p = Offset.lerp(a, b, Curves.easeInOut.transform(k.clamp(0, 1)))!;
       final fade = k > 1 ? (1 - (k - 1) / 0.46).clamp(0.0, 1.0) : 1.0;
       canvas.drawLine(a, p, line..color = C.gold.withValues(alpha: 0.8 * fade));
-      canvas.drawCircle(p, 21, Paint()..color = C.gold.withValues(alpha: 0.35 * fade));
-      canvas.drawCircle(p, 11, Paint()..color = C.land.withValues(alpha: fade));
+      canvas.drawCircle(p, 11, line);
+      canvas.drawCircle(p, 3, Paint()..color = C.gold.withValues(alpha: fade));
     }
   }
 
@@ -163,23 +167,25 @@ class Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = ThemeData.estimateBrightnessForColor(color) == Brightness.light ? C.navyDeep : C.foam;
-    return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(5),
+    const fg = C.foam;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: hudBack,
+        border: Border(left: BorderSide(color: color, width: 3)),
+      ),
       child: Padding(
         padding: EdgeInsets.fromLTRB(12, onCancel == null ? 8 : 0, onCancel == null ? 12 : 0, onCancel == null ? 8 : 0),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Flexible(
-              child: Text(text, style: T.strong.copyWith(color: fg, fontSize: 18)),
+              child: Text(text, style: T.strong.copyWith(color: fg)),
             ),
             if (onCancel != null)
               IconButton(
                 onPressed: onCancel,
                 tooltip: 'Cancelar',
-                icon: Icon(Icons.close, color: fg),
+                icon: const Icon(Icons.close, color: fg),
               ),
           ],
         ),
@@ -227,5 +233,5 @@ class SheetGrip extends StatelessWidget {
 /// Fondo de las fichas rápidas.
 const sheetBox = BoxDecoration(
   color: hudBack,
-  border: Border(top: BorderSide(color: C.gold)),
+  border: Border(top: BorderSide(color: Color(0x33E6EEF0))),
 );

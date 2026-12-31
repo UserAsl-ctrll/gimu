@@ -22,6 +22,9 @@ class MapCamera extends ChangeNotifier {
   double _goalZoom = 1;
   Offset _fling = Offset.zero;
 
+  /// Lo que la cámara acompaña hasta que se mueva el mapa con el dedo.
+  V2? Function()? follow;
+
   double get minZoom => math.max(screen.width / (max.x - min.x), screen.height / (max.y - min.y));
 
   Offset toScreen(V2 p) => Offset((p.x - center.x) * zoom + screen.width / 2, (p.y - center.y) * zoom + screen.height / 2);
@@ -58,12 +61,14 @@ class MapCamera extends ChangeNotifier {
   }
 
   void look(V2 p, {double? zoom}) {
+    follow = null;
     stop();
     _set(p, zoom ?? this.zoom);
   }
 
   /// Viaja con suavidad hasta [p].
   void glide(V2 p, {double? zoom}) {
+    follow = null;
     _fling = Offset.zero;
     _goalZoom = _fit(zoom ?? this.zoom);
     _goal = _inside(p, _goalZoom);
@@ -87,7 +92,10 @@ class MapCamera extends ChangeNotifier {
     _fling = Offset.zero;
   }
 
-  void panBy(Offset d) => _set(center - V2(d.dx, d.dy) * (1 / zoom), zoom);
+  void panBy(Offset d) {
+    follow = null;
+    _set(center - V2(d.dx, d.dy) * (1 / zoom), zoom);
+  }
 
   /// Acerca o aleja dejando quieto el punto [focus] de la pantalla.
   void zoomAt(double k, [Offset? focus]) {
@@ -100,6 +108,7 @@ class MapCamera extends ChangeNotifier {
 
   /// Inercia y viajes. Se llama una vez por fotograma.
   void tick(double dt) {
+    if (follow?.call() case final p?) _goal = _inside(p, _goalZoom = _fit(_goal == null ? zoom : _goalZoom));
     if (_goal case final g?) {
       final k = 1 - math.exp(-dt * 7);
       _set(center + (g - center) * k, zoom * math.pow(_goalZoom / zoom, k));

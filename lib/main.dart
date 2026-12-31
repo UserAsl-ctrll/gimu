@@ -110,13 +110,20 @@ class _GameFlowState extends State<GameFlow> {
     if (_c.chapter != null) return _go(_Stage.story);
     _beforeFight = _c.encode();
     final b = _c.startBattle(k);
-    await _images!.loadGround(b.ground!);
+    // El terreno se carga mientras la cámara baja sobre las flotas.
+    await (_images!.loadGround(b.ground!), Future<void>.delayed(const Duration(milliseconds: 900))).wait;
     if (!mounted) return;
     _battle = b;
     _go(_Stage.battle);
   }
 
   void _end(Battle b) {
+    if (b.outcome == Outcome.retreat && !b.engaged) {
+      // Nadie os vio: se pasa de largo y la guerra sigue.
+      _c.war.pass();
+      _contact = null;
+      return _go(_resume);
+    }
     _report = _c.finish(_contact!, b);
     _contact = null;
     _go(_Stage.report);
@@ -141,6 +148,15 @@ class _GameFlowState extends State<GameFlow> {
         ),
       );
     }
+    // Del mapa al combate se funde sin corte: es la misma mar vista más de cerca.
+    return AnimatedSwitcher(
+      duration: Duration(milliseconds: _stage == _Stage.battle ? 700 : 260),
+      layoutBuilder: (now, before) => Stack(fit: StackFit.expand, children: [...before, ?now]),
+      child: KeyedSubtree(key: ValueKey((_stage, _chapter)), child: _screen()),
+    );
+  }
+
+  Widget _screen() {
     return switch (_stage) {
       _Stage.title => TitleScreen(
         onContinue: _saved == null
@@ -186,6 +202,8 @@ class _GameFlowState extends State<GameFlow> {
             ? null
             : () {
                 _c = Campaign.decode(_map, _beforeFight)!..flags.addAll(_c.flags.where((f) => f == BattleScreenState.taught));
+                // Tiempo para cambiar de rumbo antes de volver a encontrarse.
+                _c.war.quietUntil = _c.war.hours + 2;
                 _go(_resume);
               },
       ),

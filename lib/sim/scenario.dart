@@ -116,6 +116,11 @@ Battle buildBattle(Engagement e, List<Ship> fleet, V2 field, {int seed = 1}) {
         Objective('No dañar el puerto civil', (b) => b.civilDamage < 20, primary: false),
     ],
   );
+  // La flota llega navegando, no aparece parada.
+  for (final s in fleet) {
+    s.speed = s.maxSpeed * 0.6;
+  }
+  battle.orderGroup(fleet, at + V2.polar(heading, 900));
   if (e.intel || !e.alerted) {
     for (final s in foes) {
       if (s.ambush && !e.intel) continue;

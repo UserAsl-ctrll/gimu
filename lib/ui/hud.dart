@@ -2,11 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
-const hudBack = Color(0xE60D1233);
+const hudBack = Color(0xE00B1030);
 
 /// Mando cuadrado, del tamaño de un pulgar.
 class HudButton extends StatelessWidget {
-  const HudButton(this.label, {super.key, this.icon, this.text, this.on = false, this.size = 50, this.onTap});
+  const HudButton(this.label, {super.key, this.icon, this.text, this.on = false, this.size = 46, this.onTap});
 
   /// Lo que lee un lector de pantalla.
   final String label;
@@ -24,10 +24,10 @@ class HudButton extends StatelessWidget {
       label: label,
       excludeSemantics: true,
       child: Material(
-        color: on ? C.gold : hudBack,
+        color: on ? C.foam : hudBack,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(5),
-          side: BorderSide(color: C.gold.withValues(alpha: on ? 1 : 0.45)),
+          borderRadius: BorderRadius.circular(3),
+          side: BorderSide(color: C.foam.withValues(alpha: on ? 0 : 0.14)),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -36,12 +36,12 @@ class HudButton extends StatelessWidget {
             height: size,
             width: text != null && text!.length > 3 ? null : size,
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: text != null && text!.length > 3 ? 14 : 0),
+              padding: EdgeInsets.symmetric(horizontal: text != null && text!.length > 3 ? 11 : 0),
               child: Center(
                 widthFactor: 1,
                 child: icon != null
                     ? Icon(icon, color: fg, size: size * 0.46)
-                    : Text(text!, style: T.strong.copyWith(color: fg, fontSize: 18)),
+                    : Text(text!, style: T.strong.copyWith(color: fg, fontSize: 16)),
               ),
             ),
           ),
@@ -91,7 +91,7 @@ class _ClockPadState extends State<ClockPad> {
           stopped ? 'Reanudar' : 'Pausa',
           icon: stopped ? Icons.play_arrow : Icons.pause,
           on: stopped,
-          size: 62,
+          size: 54,
           onTap: () => widget.onChanged(stopped ? _run : 0),
         ),
       ],
@@ -121,14 +121,18 @@ class ActionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final full = on || filled, light = ThemeData.estimateBrightnessForColor(color) == Brightness.light;
-    final fg = full ? (light ? C.navyDeep : C.foam) : C.foam;
+    final fg = on
+        ? C.navyDeep
+        : full
+        ? (light ? C.navyDeep : C.foam)
+        : C.foam;
     return Semantics(
       button: true,
       child: Material(
-        color: onTap == null ? hudBack : (full ? color : hudBack),
+        color: onTap == null || !full ? hudBack : (on ? C.foam : color),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(5),
-          side: BorderSide(color: color.withValues(alpha: onTap == null ? 0.25 : (full ? 1 : 0.5))),
+          borderRadius: BorderRadius.circular(3),
+          side: BorderSide(color: C.foam.withValues(alpha: full && onTap != null ? 0 : 0.14)),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -136,13 +140,13 @@ class ActionTile extends StatelessWidget {
           child: Opacity(
             opacity: onTap == null ? 0.55 : 1,
             child: SizedBox(
-              height: 66,
+              height: 58,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(icon, color: onTap == null ? C.foam : fg, size: 21),
+                    Icon(icon, color: onTap == null ? C.foam : fg, size: 18),
                     const SizedBox(height: 2),
                     FittedBox(
                       child: Text(label, style: T.strong.copyWith(color: onTap == null ? C.foam : fg, height: 1.1)),

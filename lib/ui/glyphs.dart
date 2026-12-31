@@ -58,17 +58,9 @@ abstract final class Glyphs {
 
   /// Flecha en el borde de la pantalla hacia algo que no se ve.
   static void arrow(Canvas c, Offset at, double angle, Color color) {
-    c.drawCircle(at, 17, Paint()..color = const Color(0xE60D1233));
-    c.drawCircle(
-      at,
-      17,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6,
-    );
+    c.drawCircle(at, 15, Paint()..color = const Color(0xB30B1030));
     final d = Offset(math.cos(angle), math.sin(angle)), n = Offset(-d.dy, d.dx);
-    c.drawPath(Path()..addPolygon([at + d * 26, at + d * 19 + n * 6, at + d * 19 - n * 6], true), Paint()..color = color);
+    c.drawPath(Path()..addPolygon([at + d * 24, at + d * 18 + n * 4.5, at + d * 18 - n * 4.5], true), Paint()..color = color);
   }
 }
 

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 /// Colores tomados del propio barco: papel de plano, tinta, minio y cubierta.
@@ -12,9 +14,9 @@ abstract final class C {
   static const foam = Color(0xFFE6EEF0);
   static const mute = Color(0xFF9DB3BD);
   static const red = Color(0xFFB9382C);
-  static const alert = Color(0xFFF2694C);
+  static const alert = Color(0xFFD87A66);
   static const yellow = Color(0xFFE3AE3A);
-  static const ally = Color(0xFF9ADBEC);
+  static const ally = Color(0xFFC3D3DB);
   static const good = Color(0xFF5E9E7E);
 
   // Mapa estratégico: azul de carta, tierra de papel y oro.
@@ -22,8 +24,8 @@ abstract final class C {
   static const navyDeep = Color(0xFF111740);
   static const land = Color(0xFFF2EDF3);
   static const gold = Color(0xFFD9BC7F);
-  static const auria = Color(0xFF5B9BFF);
-  static const vorn = Color(0xFFE5533F);
+  static const auria = Color(0xFF6E8FBD);
+  static const vorn = Color(0xFFBF4E3E);
 }
 
 abstract final class T {
@@ -139,5 +141,7 @@ class Bar extends StatelessWidget {
 
 Color healthColor(double h) => h > 0.6 ? C.good : (h > 0.3 ? C.yellow : C.red);
 
+/// Rumbo de compás, con sus tres cifras.
+String bearing(double angle) => ((angle * 180 / math.pi + 90).round() % 360).toString().padLeft(3, '0');
 String km(double m) => '${(m / 1000).toStringAsFixed(1).replaceAll('.', ',')} km';
 String thousands(int n) => n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => '.');

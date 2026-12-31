@@ -512,6 +512,7 @@ class ReportScreen extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         if (won) ...[Text(report.brief.after, style: T.body.copyWith(color: C.ink, fontSize: 18)), const SizedBox(height: 16)],
+        if (onRetry != null) ...[Text(report.brief.advice, style: T.body.copyWith(color: C.ink, fontSize: 18)), const SizedBox(height: 16)],
         for (final (l, ok) in report.lines)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),

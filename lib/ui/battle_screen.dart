@@ -17,8 +17,8 @@ import 'hud.dart';
 import 'images.dart';
 import 'map_view.dart';
 import 'quick_card.dart';
-import 'sprites.dart';
 import 'theme.dart';
+import 'title_card.dart';
 import 'unit_card.dart';
 
 class _Frame extends ChangeNotifier {
@@ -58,10 +58,11 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
   late final Ticker _ticker = createTicker(_onTick);
   Duration _last = Duration.zero;
   double _hudT = 0, _endT = 0;
-  double speed = 0;
-  bool _briefing = true, _ended = false, _askRetreat = false, _open = false;
+  double speed = 1;
+  bool _ended = false, _askRetreat = false, _open = false;
   final _touch = GlobalKey<MapGesturesState>(), _field = GlobalKey(), _fire = GlobalKey();
   Coach? _coach;
+  late bool _wasEngaged = battle.engaged;
   (Ship, FlightTask)? _aiming;
   (String, double)? _alert;
   final List<String> _log = [];
@@ -92,11 +93,14 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
     final g = dt * speed;
     if (g > 0) {
       battle.advance(g);
+      if (battle.engaged && !_wasEngaged) {
+        _wasEngaged = true;
+        HapticFeedback.heavyImpact();
+      }
       for (final e in battle.drainEvents()) {
         fx.onEvent(e);
         if (e.kind == EventKind.log) {
-          _log.insert(0, e.text);
-          if (_log.length > 3) _log.removeLast();
+          _note(e.text);
         } else if (e.kind == EventKind.alert) {
           _alert = (e.text, battle.time + 6);
           if (speed > 1) speed = 1; // nada importante pasa a cámara rápida
@@ -138,10 +142,20 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
   });
 
   @override
-  void approach(V2 at) {
-    if (sel.own.isEmpty) sel.own.addAll(battle.fleet(Side.auria));
-    final c = _middle(sel.own), d = at - c, reach = battle.fleet(Side.auria).map((s) => s.cls.asmRange).fold(0.0, math.max) * 0.72;
-    _order(d.length <= reach ? c : at - d * (reach / d.length));
+  void engage(Unit t) => setState(() {
+    if (sel.own.isEmpty) _select(battle.fleet(Side.auria).toSet());
+    final on = battle.fleet(Side.auria).where((s) => s.prey == t).toList();
+    if (on.isNotEmpty) return on.forEach(battle.stop);
+    battle.orderAttack(sel.own, t);
+    _note('${_who(sel.own)}: a por ${t is Ship ? 'el blanco' : t.name}');
+    HapticFeedback.mediumImpact();
+  });
+
+  String _who(Iterable<Ship> g) => g.length == 1 ? g.first.name : 'Grupo';
+
+  void _note(String text) {
+    _log.insert(0, text);
+    if (_log.length > 3) _log.removeLast();
   }
 
   bool get _narrow => MediaQuery.sizeOf(context).width < 760;
@@ -174,21 +188,21 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
     final fired = escort.asm + own.fold(0, (a, s) => a + s.asm);
     return Coach([
       CoachStep(
-        'Arrastra el dedo desde un barco hasta donde quieras que vaya.',
-        done: () => own.any((s) => s.dest != null),
+        'Arrastra desde un barco para fijar su rumbo. La línea es la derrota real, con sus viradas.',
+        done: () => sel.ping != null,
         drag: () {
           final a = cam.toScreen(escort.pos), to = cam.screen.center(Offset.zero) - a;
           return (a, a + (to.distance < 60 ? const Offset(0, -110) : to * (120 / to.distance)));
         },
       ),
       CoachStep(
-        'Nadie a la vista. Toca un barco y enciende su radar.',
+        'Sin contactos. Toca un barco y enciende su radar: verás más lejos, pero os oirán.',
         done: () => foe() != null,
         target: () => own.any((s) => s.radarOn) ? null : spot(escort.pos),
         clock: true,
       ),
       CoachStep(
-        'Ahí están. Toca un enemigo. Si no lo ves, toca la flecha roja del borde.',
+        'Contacto. Tócalo, o toca su flecha en el borde de la pantalla.',
         done: () => sel.inspected?.side == Side.vorn,
         target: () {
           final u = foe();
@@ -201,18 +215,21 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
         },
       ),
       CoachStep(
-        'Cuando esté a tiro, pulsa Disparar. Cuatro misiles se derriban; ocho hacen daño.',
+        'Pulsa Atacar: los barcos se ponen a tiro y disparan a la vez para saturar su defensa.',
         done: () => escort.asm + own.fold(0, (a, s) => a + s.asm) < fired || battle.flights.any((f) => f.task == FlightTask.strike),
         target: () => rectOf(_fire, _field),
         clock: true,
       ),
-      CoachStep('¡Fuera! Pellizca para acercarte y verlo. Puedes pausar y dar órdenes con calma.', clock: true),
+      CoachStep(
+        'Con fuego libre, la escolta responde sola una vez empezado el combate. Puedes pausar y dar órdenes en cualquier momento.',
+        clock: true,
+      ),
     ]);
   }
 
   void _teach() {
     final c = _coach;
-    if (c == null || _briefing || !c.check()) return;
+    if (c == null || !c.check()) return;
     _lesson();
   }
 
@@ -252,10 +269,10 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
 
   Unit? _foeAt(Offset p) => _hitTest(p, (u) => u.side == Side.vorn);
 
-  Object? _grab(Offset p) => _briefing || _askRetreat || _aiming != null ? null : _hitTest(p, (u) => u.side == Side.auria && u is Ship);
+  Object? _grab(Offset p) => _askRetreat || _aiming != null ? null : _hitTest(p, (u) => u.side == Side.auria && u is Ship);
 
   void _tap(Offset p) {
-    if (_briefing || _askRetreat) return;
+    if (_askRetreat) return;
     setState(() {
       if (_aiming case final a?) {
         final at = cam.toWorld(p);
@@ -283,7 +300,16 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
     if (!s.alive) return;
     if (!sel.own.contains(s)) _select({s});
     final foe = _foeAt(p);
-    foe != null ? _inspect(foe) : _order(cam.toWorld(p));
+    if (foe != null) {
+      _inspect(foe);
+      if (foe is! Site || foe.kind != SiteKind.port) {
+        battle.orderAttack(sel.own, foe);
+        _note('${_who(sel.own)}: a por ${foe is Ship ? 'el blanco' : foe.name}');
+        HapticFeedback.mediumImpact();
+      }
+    } else {
+      _order(cam.toWorld(p) + _middle(sel.own) - s.pos);
+    }
   });
 
   void _select(Set<Ship> s) => sel.own
@@ -294,13 +320,9 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
 
   /// Varios barcos conservan su formación.
   void _order(V2 to) {
-    final c = _middle(sel.own);
-    for (final s in sel.own) {
-      var off = s.pos - c;
-      if (off.length > 700) off = off * (700 / off.length);
-      battle.orderMove(s, to + off);
-    }
+    battle.orderGroup(sel.own, to);
     sel.ping = (to, sel.now);
+    _note('${_who(sel.own)}: rumbo ${bearing((to - _middle(sel.own)).angle)}, ${km(to.dist(_middle(sel.own)))}');
     HapticFeedback.lightImpact();
   }
 
@@ -326,7 +348,6 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
           : own,
       margin: all ? 700 : 260,
       closest: 0.6,
-      jump: first,
     );
   }
 
@@ -386,7 +407,6 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
                     ),
                 ],
               ),
-            if (_briefing) _briefingPanel(),
             if (_askRetreat) _retreatPanel(),
           ],
         ),
@@ -398,7 +418,11 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
     builder: (context, box) {
       final first = cam.screen == Size.zero;
       cam.resize(box.biggest);
-      if (first) _overview(first: true);
+      if (first) {
+        // Entra pegada a la flota, donde se quedó el mapa, y se abre hasta ver la zona.
+        cam.look(_middle(battle.fleet(Side.auria)), zoom: 0.8);
+        _overview(first: true);
+      }
       return Stack(
         key: _field,
         fit: StackFit.expand,
@@ -425,10 +449,14 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
               ),
             ),
           ),
-          if (_coach != null && !_briefing)
+          if (_coach != null)
             IgnorePointer(
               child: CustomPaint(painter: CoachPainter(_coach!, () => sel.now, repaint: _frame)),
             ),
+          Align(
+            alignment: const Alignment(0, -0.6),
+            child: TitleCard(widget.brief.title, text: _coach == null ? widget.brief.orders : null),
+          ),
           SafeArea(bottom: !_narrow || sel.inspected == null, child: _controls()),
         ],
       );
@@ -437,7 +465,7 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
 
   Widget _controls() {
     final alert = _alert != null && _alert!.$2 > battle.time ? _alert!.$1 : null;
-    final coach = _coach == null || _briefing
+    final coach = _coach == null
         ? null
         : CoachBanner(
             _coach!..avoid(cam.screen.height),
@@ -466,7 +494,10 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
                   ),
                 ),
                 const SizedBox(width: 8),
-                HudButton('Retirada', text: 'Retirada', size: 44, onTap: () => _modalSpeed(retreat: true, to: 0)),
+                // Mientras nadie os haya visto se puede pasar de largo, sin coste.
+                battle.engaged
+                    ? HudButton('Retirada', text: 'Retirada', size: 40, onTap: () => _modalSpeed(retreat: true, to: 0))
+                    : HudButton('Pasar de largo', text: 'Pasar de largo', size: 40, onTap: battle.retreat),
               ],
             ),
           const SizedBox(height: 8),
@@ -501,6 +532,14 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
+                        HudButton(
+                          battle.weaponsFree ? 'Fuego libre' : 'Alto el fuego',
+                          text: battle.weaponsFree ? 'Fuego libre' : 'Alto el fuego',
+                          on: !battle.weaponsFree,
+                          size: 40,
+                          onTap: () => setState(() => battle.setWeaponsFree(!battle.weaponsFree)),
+                        ),
+                        const SizedBox(height: 8),
                         HudButton('Ver todo', icon: Icons.zoom_out_map, onTap: _overview),
                         const SizedBox(height: 8),
                         ClockPad(speed: speed, speeds: _speeds, onChanged: (v) => setState(() => speed = v)),
@@ -533,7 +572,7 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
   );
 
   Widget _objectives() => Container(
-    decoration: BoxDecoration(color: hudBack, borderRadius: BorderRadius.circular(5)),
+    decoration: BoxDecoration(color: hudBack, borderRadius: BorderRadius.circular(3)),
     padding: const EdgeInsets.fromLTRB(10, 7, 12, 8),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -588,7 +627,11 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
                     tap: !s.alive
                         ? null
                         : () => setState(() {
-                            if (sel.inspected == s) cam.glide(s.pos, zoom: math.max(cam.zoom, 0.9));
+                            if (sel.inspected == s) {
+                              // La cámara lo acompaña hasta que se mueva el mapa.
+                              cam.glide(s.pos, zoom: math.max(cam.zoom, 0.9));
+                              cam.follow = () => s.alive ? battle.shipNow(s) : null;
+                            }
                             _select({s});
                             _inspect(s);
                           }),
@@ -621,19 +664,22 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
         ],
       ),
       const SizedBox(height: 3),
-      if (on) _plan(s) else ColorFiltered(colorFilter: Sprites.lit, child: _plan(s)),
+      _plan(s),
       const SizedBox(height: 4),
       Bar(s.health, color: healthColor(s.health), height: 4, track: const Color(0x55000000)),
     ],
   );
 
-  Widget _plan(Ship s) => Image.asset(s.cls.topImage, height: 16, fit: BoxFit.contain, alignment: Alignment.centerLeft);
+  Widget _plan(Ship s) => SizedBox(
+    height: 16,
+    child: RawImage(image: widget.images.sprite(s.cls.topImage).hull, fit: BoxFit.contain, alignment: Alignment.centerLeft),
+  );
 
   Widget _chip({required bool on, required Widget child, VoidCallback? tap}) => Opacity(
     opacity: tap == null ? 0.4 : 1,
     child: Material(
       color: on ? C.foam : hudBack,
-      borderRadius: BorderRadius.circular(5),
+      borderRadius: BorderRadius.circular(3),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: tap,
@@ -643,7 +689,6 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
   );
 
   void _modalSpeed({bool retreat = false, required double to}) => setState(() {
-    _briefing = false;
     _askRetreat = retreat;
     speed = to;
   });
@@ -670,27 +715,6 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
       ),
     ),
   );
-
-  Widget _briefingPanel() {
-    final brief = widget.brief;
-    Text p(String s) => Text(s, style: T.body.copyWith(color: C.ink));
-    return _modal([
-      Text(brief.title, style: T.title.copyWith(color: C.ink, fontSize: 34)),
-      const SizedBox(height: 10),
-      p(brief.orders),
-      const SizedBox(height: 14),
-      Text('Consejo del Estado Mayor', style: T.strong.copyWith(color: C.red)),
-      p(brief.advice),
-      const SizedBox(height: 18),
-      Btn(
-        'A sus puestos',
-        onPaper: true,
-        filled: true,
-        color: C.red,
-        onTap: () => _modalSpeed(to: _coach == null ? 1 : 0),
-      ),
-    ]);
-  }
 
   Widget _retreatPanel() => _modal([
     Text('¿Ordenar la retirada?', style: T.h2.copyWith(color: C.ink)),

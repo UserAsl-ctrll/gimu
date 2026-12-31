@@ -2,7 +2,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gimu/campaign/campaign.dart';
 import 'package:gimu/campaign/war.dart';
-import 'package:gimu/sim/battle.dart';
 import 'package:gimu/sim/specs.dart';
 import 'package:gimu/sim/v2.dart';
 import 'package:gimu/ui/battle_screen.dart';
@@ -175,10 +174,9 @@ void main() {
     c.war.contact = k;
     final b = c.startBattle(k, seed: 3);
     await t.runAsync(() => images.loadGround(b.ground!));
-    Battle? ended;
     await t.pumpWidget(
       MaterialApp(
-        home: BattleScreen(campaign: c, battle: b, brief: c.briefOf(k), images: images, onEnd: (x) => ended = x),
+        home: BattleScreen(campaign: c, battle: b, brief: c.briefOf(k), images: images, onEnd: (_) {}),
       ),
     );
     final s = t.state<BattleScreenState>(find.byType(BattleScreen));
@@ -191,9 +189,10 @@ void main() {
     }
 
     bool step(int n) => find.text('$n de 5').evaluate().isNotEmpty;
-    await t.tap(find.text('A sus puestos'));
     await until(() => step(1));
-    expect(s.speed, 0);
+    for (var i = 0; i < 20; i++) {
+      await t.pump(const Duration(milliseconds: 100)); // la cámara se abre desde la flota
+    }
     final own = b.fleet(Side.auria).toList(), escort = own.firstWhere((x) => x.cls.asm > 0);
     // Toda la flota va hacia el enemigo arrastrando un solo barco.
     final from = s.cam.toScreen(escort.pos);
@@ -212,9 +211,8 @@ void main() {
     await t.pump();
     await t.tapAt(s.cam.toScreen(b.tracks[Side.auria]![foe]!.pos));
     await until(() => step(4));
-    await t.tap(find.text('Acercarse'));
-    await until(() => find.textContaining(RegExp(r'^Disparar \d')).evaluate().isNotEmpty || ended != null);
-    await t.tap(find.textContaining(RegExp(r'^Disparar \d')));
+    await t.tap(find.text('Atacar'));
+    expect(own.every((x) => x.prey == foe), isTrue);
     await until(() => step(5));
     await t.tap(find.text('Entendido'));
     await t.pump(const Duration(milliseconds: 200));

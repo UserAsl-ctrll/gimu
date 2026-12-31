@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'helm.dart';
 import 'specs.dart';
 import 'v2.dart';
 
@@ -55,7 +56,7 @@ class Ship extends Unit {
     required String name,
     required this.cls,
     required V2 pos,
-    this.heading = 0,
+    double heading = 0,
     double? hull,
     int? asm,
     int? sam,
@@ -63,7 +64,8 @@ class Ship extends Unit {
     this.trait = Trait.none,
     this.veterancy = 0,
     this.radarOn = false,
-  }) : asm = asm ?? cls.asm,
+  }) : helm = Helm(heading: heading),
+       asm = asm ?? cls.asm,
        sam = sam ?? cls.sam,
        jets = jets ?? cls.jets,
        helis = cls.helis,
@@ -78,8 +80,18 @@ class Ship extends Unit {
   /// 0..3. Cada nivel mejora un 4 % la defensa y la puntería.
   final int veterancy;
 
-  double heading, speed = 0;
+  final Helm helm;
+  double get heading => helm.heading;
+  set heading(double v) => helm.heading = v;
+  double get speed => helm.speed;
+  set speed(double v) => helm.speed = v;
   V2? dest;
+
+  /// Blanco al que tiene orden de batir: se pone a tiro y dispara sin que haya que repetírselo.
+  Unit? prey;
+
+  /// Velocidad que no pasa: así una flota llega junta.
+  double pace = double.infinity;
 
   /// Puntos por los que pasa hasta [dest] rodeando la costa.
   List<V2> route = [];

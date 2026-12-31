@@ -4,7 +4,6 @@ import 'package:gimu/campaign/bases.dart';
 import 'package:gimu/campaign/war.dart';
 import 'package:gimu/main.dart';
 import 'package:gimu/sim/battle.dart';
-import 'package:gimu/sim/scenario.dart';
 import 'package:gimu/sim/specs.dart';
 import 'package:gimu/ui/battle_screen.dart';
 import 'package:gimu/ui/war_screen.dart';
@@ -56,8 +55,10 @@ void main() {
       WarScreenState map() => t.state<WarScreenState>(find.byType(WarScreen));
 
       Future<void> fight(Outcome o) async {
-        await until(find.text('A sus puestos'));
-        await tap('A sus puestos');
+        await until(find.byType(BattleScreen));
+        for (var i = 0; i < 10; i++) {
+          await t.pump(const Duration(milliseconds: 100));
+        }
         final s = t.state<BattleScreenState>(find.byType(BattleScreen));
         if (find.text('Saltar').evaluate().isNotEmpty) await tap('Saltar');
         expect(s.speed, 1);
@@ -101,8 +102,6 @@ void main() {
         s.select(w.bases[id]);
         await t.pump(const Duration(milliseconds: 100));
         await tap('Atacar ${w.bases[id]!.def.name}');
-        await until(find.text('Entrar en combate'));
-        await tap('Entrar en combate');
       }
 
       await t.runAsync(() async {
@@ -153,24 +152,23 @@ void main() {
       await tap('Enviar grano');
       expect(w.convoys, isNotEmpty);
 
-      // Los tres encuentros en la mar caben y se resuelven.
-      for (final (k, button) in [
-        (Contact(ContactKind.group, group: w.groups.first, foes: [...w.groups.first.ships]), 'Dejarlos pasar'),
-        (Contact(ContactKind.convoy, convoy: Convoy(90, Owner.vorn, 'larak', w.pos)), 'Apresarlo'),
-        (
-          Contact(
-            ContactKind.convoy,
-            convoy: Convoy(91, Owner.vorn, 'jasab', w.pos, escort: 2),
-            foes: [Foe('corvette', 'E'), Foe('corvette', 'F')],
-          ),
-          'Dejarlos pasar',
-        ),
-      ]) {
-        w.contact = k;
+      // Unos mercantes solos no son un combate: se decide qué hacer con ellos.
+      for (final button in ['Dejarlo pasar', 'Apresarlo']) {
+        w.contact = Contact(ContactKind.convoy, convoy: Convoy(90, Owner.vorn, 'larak', w.pos));
         await until(find.text(button));
         await tap(button);
         expect(w.contact, isNull);
       }
+      // Dos flotas que se encuentran combaten sin que nadie lo confirme; si no os han visto, se puede pasar de largo.
+      w.contact = Contact(ContactKind.group, group: w.groups.first, foes: [...w.groups.first.ships]);
+      await until(find.byType(BattleScreen));
+      if (find.text('Saltar').evaluate().isNotEmpty) await tap('Saltar');
+      await tap('Pasar de largo');
+      await until(find.byType(WarScreen));
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(w.contact, isNull);
 
       await attack('jasab');
       await fight(Outcome.defeat);
@@ -188,6 +186,7 @@ void main() {
       }
       await tap('Volver al mapa');
       await attack('bandar');
+      await until(find.text('Negarte por escrito'));
       await tap('Negarte por escrito');
       await tap('Seguir');
       await fight(Outcome.victory);

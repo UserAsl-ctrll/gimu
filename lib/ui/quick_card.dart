@@ -24,6 +24,13 @@ class QuickCard extends StatelessWidget {
     host.changed();
   };
 
+  /// Distancia y demora desde vuestro barco más cercano.
+  String _range(Unit u) {
+    final at = b.trackOf(Side.auria, u)?.pos ?? u.pos;
+    final own = b.fleet(Side.auria).toList()..sort((x, y) => x.pos.dist(at).compareTo(y.pos.dist(at)));
+    return own.isEmpty ? '' : 'A ${km(own.first.pos.dist(at))}, demora ${bearing((at - own.first.pos).angle)}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final u = unit, own = u is Ship && u.side == Side.auria;
@@ -31,7 +38,12 @@ class QuickCard extends StatelessWidget {
     final (title, sub) = switch (u) {
       Ship() when own => (
         u.name,
-        [if (u.cls.asm > 0) '${u.asm} antibuque', '${u.sam} antiaéreos', if (u.cls.jets > 0) '${u.jets} cazas'].join(', '),
+        [
+          '${u.speed.round()} nudos, rumbo ${bearing(u.heading)}',
+          if (u.cls.asm > 0) '${u.asm} antibuque',
+          '${u.sam} antiaéreos',
+          if (u.cls.jets > 0) '${u.jets} cazas',
+        ].join('. '),
       ),
       Ship() => (
         track?.identified ?? !u.alive ? u.cls.type : 'Contacto sin identificar',
@@ -40,8 +52,8 @@ class QuickCard extends StatelessWidget {
             : track == null
             ? 'Contacto perdido'
             : track.firm
-            ? 'Blanco fijado'
-            : 'Posición aproximada',
+            ? '${_range(u)}. ${u.speed.round()} nudos, rumbo ${bearing(u.heading)}'
+            : '${_range(u)}, posición aproximada',
       ),
       Site() => (u.name, u.kind == SiteKind.port ? 'Hay civiles. Atacarlo tendrá consecuencias' : u.kind.label),
       _ => (u.name, ''),
@@ -67,7 +79,7 @@ class QuickCard extends StatelessWidget {
                         children: [
                           Text(
                             title,
-                            style: T.h2.copyWith(color: own ? C.ally : const Color(0xFFFF9C8F)),
+                            style: T.h2.copyWith(color: own ? C.foam : const Color(0xFFE0A398)),
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
@@ -110,6 +122,7 @@ class QuickCard extends StatelessWidget {
     }
 
     return [
+      if (s.dest != null || s.prey != null) ActionTile('Parar', icon: Icons.stop, sub: 'máquinas', onTap: _do(() => b.stop(s))),
       ActionTile(
         'Radar',
         icon: Icons.radar,
@@ -138,6 +151,7 @@ class QuickCard extends StatelessWidget {
   }
 
   List<Widget> _attack(Unit t) {
+    final hunting = b.fleet(Side.auria).any((s) => s.prey == t);
     final salvo = b.volley(t), total = salvo.values.fold(0, (a, v) => a + v);
     final shooters = b.fleet(Side.auria).where((s) => s.cls.asm > 0);
     final carrier = b.flagship, no = carrier == null ? null : b.cannotLaunch(carrier, FlightTask.strike);
@@ -161,7 +175,13 @@ class QuickCard extends StatelessWidget {
           sub: no ?? '2 cazas, 4 misiles',
           onTap: no == null && at != null ? _do(() => b.launch(carrier, FlightTask.strike, at, target: t)) : null,
         ),
-      ActionTile('Acercarse', icon: Icons.near_me_outlined, sub: 'ponerse a tiro', onTap: at == null ? null : () => host.approach(at)),
+      ActionTile(
+        'Atacar',
+        icon: Icons.gps_fixed,
+        sub: hunting ? 'orden en curso' : 'perseguir y batir',
+        on: hunting,
+        onTap: at == null ? null : () => host.engage(t),
+      ),
     ];
   }
 }

@@ -13,10 +13,35 @@ class Particle {
   final bool glow;
 }
 
+/// Rastro que deja algo al pasar: cada punto recuerda cuándo se hizo y con qué fuerza.
+class Trail {
+  final List<(V2 at, double born, double force)> points = [];
+
+  void add(V2 at, double now, double gap, [double force = 1]) {
+    if (points.isEmpty || points.last.$1.dist(at) > gap) points.add((at, now, force));
+  }
+
+  void fade(double now, double life) {
+    while (points.isNotEmpty && now - points.first.$2 > life) {
+      points.removeAt(0);
+    }
+  }
+}
+
 /// Efectos visuales: solo miran la simulación, nunca la modifican.
 class Fx {
   final List<Particle> smoke = [], glow = [];
-  final Map<Ship, List<V2>> wakes = {};
+  final Map<Ship, Trail> wakes = {};
+
+  /// Humo de los misiles; sigue en el aire un rato después de que caigan.
+  final Map<Object, Trail> trails = {};
+  static const wakeLife = 34.0, trailLife = 3.6;
+
+  /// Tiempo del combate que han vivido los efectos.
+  double now = 0;
+
+  /// Sacudida de la cámara tras un impacto cercano (0..1).
+  double shake = 0;
 
   /// Barcos hundiéndose y segundos que llevan bajo el agua.
   final Map<Ship, double> sinking = {};
@@ -36,6 +61,7 @@ class Fx {
 
   void onEvent(BattleEvent e) {
     final p = e.pos, s = e.size;
+    if (e.kind == EventKind.explosion || e.kind == EventKind.sunk) shake = math.min(1, shake + 0.35 * s);
     switch (e.kind) {
       case EventKind.explosion || EventKind.sunk:
         final big = e.kind == EventKind.sunk ? 1.8 : 1.0;
@@ -72,6 +98,8 @@ class Fx {
   void update(Battle b, double dt) {
     if (dt <= 0) return;
     _t += dt;
+    now += dt;
+    shake *= math.exp(-dt * 5);
     for (final l in [smoke, glow]) {
       for (final p in l) {
         p
@@ -84,18 +112,18 @@ class Fx {
       l.removeWhere((p) => p.life <= 0);
     }
     for (final m in b.missiles) {
-      final back = V2.polar(m.heading, -8);
-      _add(Particle(m.pos.x + back.x, m.pos.y + back.y, _j(3), _j(3), 1.5 + _r.nextDouble(), 3, 11, _grey));
+      trails.putIfAbsent(m, Trail.new).add(m.pos - V2.polar(m.heading, 5), now, 10);
     }
     for (final i in b.interceptors) {
-      _add(Particle(i.pos.x, i.pos.y, _j(2), _j(2), 0.8, 2, 7, const Color(0xFFE8EEF0)));
+      trails.putIfAbsent(i, Trail.new).add(i.pos, now, 14, 0.6);
     }
+    trails.removeWhere((_, t) => (t..fade(now, trailLife)).points.isEmpty);
     if (_t < 0.1) return;
     _t -= 0.1;
     for (final s in b.ships) {
       if (s.hull <= 0) {
         final t = sinking[s] = (sinking[s] ?? 0) + 0.1;
-        if (wakes[s] case final w? when w.isNotEmpty) w.removeAt(0);
+        wakes[s]?.fade(now, wakeLife);
         if (t < sinkTime * 0.8) {
           final at = s.pos + V2.polar(s.heading, _j(s.cls.length * 0.4));
           _add(Particle(at.x, at.y, _j(6) + 6, _j(6), 3, 6, 34, t < 6 ? _black : const Color(0xFFDDEBF0)));
@@ -110,10 +138,9 @@ class Fx {
           _add(Particle(at.x, at.y, _j(5), _j(5), 0.4, 5, 10 + 10 * s.fire, _fire, glow: true));
         }
       }
-      final w = wakes.putIfAbsent(s, () => []);
-      final stern = s.pos - V2.polar(s.heading, s.cls.length * 0.44);
-      if (s.speed > 2 && (w.isEmpty || w.last.dist(stern) > 14)) w.add(stern);
-      if (w.length > 46 || (s.speed <= 2 && w.isNotEmpty)) w.removeAt(0);
+      wakes.putIfAbsent(s, Trail.new)
+        ..fade(now, wakeLife)
+        ..add(s.pos - V2.polar(s.heading, s.cls.length * 0.4), now, 9, (s.speed / 28).clamp(0, 1));
     }
     for (final s in b.sites) {
       if (!s.alive && _r.nextDouble() < 0.7) {

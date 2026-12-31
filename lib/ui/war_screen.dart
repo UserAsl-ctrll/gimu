@@ -80,6 +80,7 @@ class WarScreenState extends State<WarScreen> with SingleTickerProviderStateMixi
     fleet: () => [for (final s in c.active) s.cls],
     drag: () => _touch.currentState?.drag,
     ping: () => _ping,
+    aimed: _hit,
     repaint: Listenable.merge([view, _frame]),
   );
 
@@ -105,6 +106,22 @@ class WarScreenState extends State<WarScreen> with SingleTickerProviderStateMixi
     super.dispose();
   }
 
+  Contact? _met;
+
+  /// Las flotas se han encontrado: la cámara baja hasta ellas y empieza el combate, sin preguntar.
+  void _encounter(Contact k) {
+    _met = k;
+    speed = 0;
+    selected = null;
+    _aiming = false;
+    view.glide(war.pos, zoom: k.unarmed ? view.zoom : math.max(view.zoom, 1.9));
+    if (!k.unarmed) {
+      HapticFeedback.heavyImpact();
+      WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? widget.onFight(k) : null);
+    }
+    setState(() {});
+  }
+
   void _onTick(Duration now) {
     final dt = math.min((now - _last).inMicroseconds / 1e6, 0.1);
     _last = now;
@@ -114,10 +131,6 @@ class WarScreenState extends State<WarScreen> with SingleTickerProviderStateMixi
     if (speed > 0 && war.contact == null) {
       c.advance(dt * speed * _pace);
       _news();
-      if (war.contact != null) {
-        setState(() => speed = 0);
-        view.glide(war.pos);
-      }
       if ((_saveT += dt) > 5) {
         _saveT = 0;
         widget.onSave();
@@ -128,6 +141,7 @@ class WarScreenState extends State<WarScreen> with SingleTickerProviderStateMixi
         return;
       }
     }
+    if (war.contact case final k? when !identical(k, _met)) _encounter(k);
     _frame.tick();
     if ((_hudT += dt) > 0.15) {
       _hudT = 0;
@@ -226,6 +240,8 @@ class WarScreenState extends State<WarScreen> with SingleTickerProviderStateMixi
     selected = null;
     war.moveTo(to);
     _ping = (to, _time);
+    // De cerca, la flota se saldría enseguida: la cámara la acompaña hasta que se mueva el mapa.
+    if (view.zoom > 0.8) view.follow = () => war.posNow;
     HapticFeedback.lightImpact();
     _run();
   }
@@ -348,7 +364,7 @@ class WarScreenState extends State<WarScreen> with SingleTickerProviderStateMixi
                   if (card != null) SafeArea(left: false, child: SizedBox(width: 380, child: card)),
                 ],
               ),
-            if (war.contact case final k?) ContactPanel(contact: k, campaign: c, onFight: () => widget.onFight(k), answer: _answer),
+            if (war.contact case final k? when k.unarmed) ConvoyPanel(contact: k, campaign: c, answer: _answer),
             if (_help)
               HelpPanel(
                 first: war.hours == 0 && _coach != null,
@@ -447,11 +463,11 @@ class WarScreenState extends State<WarScreen> with SingleTickerProviderStateMixi
       runSpacing: 6,
       children: [
         _Chip('Día ${war.day}, ${(war.hours % 24).floor().toString().padLeft(2, '0')}:00', C.foam),
-        _Chip('Dubái: ${days(r)}', r < 1 ? const Color(0xFFFF9C8F) : C.gold, icon: Icons.grain, bar: r / Rule.maxReserves),
+        _Chip('Dubái: ${days(r)}', r < 1 ? const Color(0xFFE0A398) : C.gold, icon: Icons.grain, bar: r / Rule.maxReserves),
         _Chip('${c.supplies}', C.gold, icon: Icons.inventory_2_outlined),
         _Chip(
           seen ? 'Os han visto' : 'Ocultos',
-          seen ? const Color(0xFFFF9C8F) : C.foam,
+          seen ? const Color(0xFFE0A398) : C.foam,
           icon: seen ? Icons.visibility : Icons.visibility_off,
         ),
       ],
@@ -475,7 +491,7 @@ class WarScreenState extends State<WarScreen> with SingleTickerProviderStateMixi
                     child: Opacity(
                       opacity: i == _log.length - 1 ? 1 : 0.7,
                       child: _Chip(e.text, switch (e.kind) {
-                        WarEventKind.alert || WarEventKind.bad => const Color(0xFFFF9C8F),
+                        WarEventKind.alert || WarEventKind.bad => const Color(0xFFE0A398),
                         WarEventKind.good => C.gold,
                         WarEventKind.info => C.foam,
                       }),
@@ -513,7 +529,10 @@ class WarScreenState extends State<WarScreen> with SingleTickerProviderStateMixi
         HudButton(
           'Ir a la flota',
           icon: Icons.my_location,
-          onTap: () => view.glide(war.pos, zoom: view.zoom < 0.85 ? 1.1 : view.minZoom * 1.2),
+          onTap: () {
+            view.glide(war.pos, zoom: view.zoom < 0.85 ? 1.1 : view.minZoom * 1.2);
+            view.follow = () => war.posNow;
+          },
         ),
         const SizedBox(height: 8),
         ClockPad(speed: speed, speeds: _speeds, onChanged: (v) => setState(() => speed = v)),

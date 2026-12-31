@@ -264,7 +264,7 @@ class Campaign {
   Battle startBattle(Contact c, {int? seed}) {
     final map = war.map, b = c.base;
     final region = b == null ? map.nearest(war.pos) : map.regions[b.def.id]!;
-    return buildBattle(
+    final battle = buildBattle(
       Engagement(
         region: region,
         foes: c.foes,
@@ -281,6 +281,8 @@ class Campaign {
       map.field,
       seed: seed ?? DateTime.now().millisecondsSinceEpoch & 0xffffff,
     );
+    // Si no os han descubierto, todavía podéis pasar de largo.
+    return battle..engaged = c.spotted;
   }
 
   // -------------------------------------------------------------- suministros

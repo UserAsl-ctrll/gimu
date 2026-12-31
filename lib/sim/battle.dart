@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'helm.dart';
 import 'specs.dart';
 import 'terrain.dart';
 import 'units.dart';
@@ -71,6 +72,12 @@ class Battle {
   bool landingOrdered = false;
   double _senseT = 0, _acc = 0, _alertT = -99;
 
+  /// Segundos simulados a medias: lo que hay que adelantar cada cosa para dibujarla sin saltos.
+  double get lag => _acc;
+
+  /// Ya hay combate: alguien ha disparado o Vorn os tiene localizados. Antes, aún se puede pasar de largo.
+  bool engaged = false;
+
   /// Vacía y devuelve los sucesos desde la última llamada.
   List<BattleEvent> drainEvents() {
     final e = _events;
@@ -92,9 +99,135 @@ class Battle {
   // ------------------------------------------------------------------ órdenes
 
   void orderMove(Ship s, V2 p) {
-    final to = terrain.nearestSea(V2(p.x.clamp(80, size.x - 80), p.y.clamp(80, size.y - 80)));
-    s.route = terrain.path(s.pos, to);
-    s.dest = s.route.lastOrNull;
+    s
+      ..prey = null
+      ..route = _routeTo(s, p)
+      ..dest = s.route.lastOrNull
+      ..pace = double.infinity;
+  }
+
+  List<V2> _routeTo(Ship s, V2 p) => terrain.path(s.pos, terrain.nearestSea(V2(p.x.clamp(80, size.x - 80), p.y.clamp(80, size.y - 80))));
+
+  /// Mueve un grupo sin romper su formación: los rápidos esperan y todos llegan a la vez.
+  void orderGroup(Iterable<Ship> group, V2 to) {
+    if (group.isEmpty) return;
+    for (final (s, p) in stations(group, to)) {
+      orderMove(s, p);
+    }
+    final hours = {for (final s in group) s: _length(s.pos, s.route) / math.max(1, s.maxSpeed)};
+    final last = hours.values.reduce(math.max);
+    if (last < 1) return;
+    hours.forEach((s, t) => s.pace = s.maxSpeed * (t / last).clamp(0.4, 1));
+  }
+
+  /// Puesto de cada barco cuando el grupo llegue a [to].
+  List<(Ship, V2)> stations(Iterable<Ship> group, V2 to) {
+    final c = group.fold(V2.zero, (a, s) => a + s.pos) * (1 / group.length);
+    return [
+      for (final s in group)
+        () {
+          final off = s.pos - c;
+          return (s, to + (off.length > 700 ? off * (700 / off.length) : off));
+        }(),
+    ];
+  }
+
+  static double _length(V2 from, List<V2> route) {
+    var d = 0.0;
+    for (final p in route) {
+      d += from.dist(p);
+      from = p;
+    }
+    return d;
+  }
+
+  /// Camino que hará de verdad [s] hasta [to] (o hasta su destino), con sus viradas. No cambia nada.
+  List<V2> plot(Ship s, [V2? to]) {
+    final route = to == null ? [...s.route] : _routeTo(s, to), helm = Helm.of(s.helm), out = [s.pos];
+    var p = s.pos;
+    for (var t = 0; t < 1600 && route.isNotEmpty && p.dist(route.last) > _arrived; t++) {
+      _trim(p, route);
+      p = p + helm.follow(p, route, s.cls, 0.2, top: s.maxSpeed);
+      if (t % 5 == 4) out.add(p);
+    }
+    return out;
+  }
+
+  void stop(Ship s) => s
+    ..prey = null
+    ..route = []
+    ..dest = null;
+
+  /// Batir [t] hasta hundirlo. Cada barco se pone a su distancia y disparan juntos; quien no lleva misiles se queda atrás.
+  void orderAttack(Iterable<Ship> group, Unit t) {
+    for (final s in group) {
+      s.prey = t;
+    }
+    _directT = 0;
+  }
+
+  /// Fuego libre: una vez empezado el combate, la escolta responde a los barcos enemigos que tenga a tiro.
+  /// Antes de que os descubran nadie dispara sin orden: la sorpresa la administras tú.
+  bool weaponsFree = true;
+
+  void setWeaponsFree(bool on) {
+    weaponsFree = on;
+    for (final s in fleet(Side.auria)) {
+      s.holdFire = !on;
+    }
+  }
+
+  double _directT = 0;
+
+  int _inbound(Unit t) => missiles.where((m) => m.side == Side.auria && m.target == t).length;
+
+  /// Dirección de tiro: cumple las órdenes de ataque y, con fuego libre, reparte blancos.
+  void _direct(double dt) {
+    if ((_directT -= dt) > 0) return;
+    _directT = 1;
+    final own = fleet(Side.auria).toList();
+    final reach = own.fold(0.0, (a, s) => math.max(a, s.cls.asmRange));
+    for (final s in own) {
+      final t = s.prey;
+      if (t == null) continue;
+      final at = t is Site ? t.pos : trackOf(s.side, t)?.pos;
+      if (!t.alive || at == null) {
+        stop(s);
+        if (t.alive) log('${s.name}: contacto perdido', s.pos);
+        continue;
+      }
+      final keep = s.cls.asm > 0 ? s.cls.asmRange * 0.78 : reach * 1.15, d = s.pos.dist(at);
+      if (d > keep) {
+        // Sin repetir la ruta mientras el blanco siga por donde estaba.
+        if (s.dest == null || s.dest!.dist(at) > keep * 0.6) {
+          s
+            ..route = _routeTo(s, at)
+            ..dest = s.route.lastOrNull
+            ..pace = double.infinity;
+        }
+      } else {
+        s
+          ..route = []
+          ..dest = null;
+      }
+    }
+    void open(Unit t, Iterable<Ship> by) {
+      if (_inbound(t) >= usual(t) || !sees(Side.auria, t)) return;
+      final all = volley(t);
+      fireTogether(t, {for (final s in by) s: ?all[s]});
+    }
+
+    for (final t in {for (final s in own) ?s.prey}) {
+      open(t, own.where((s) => s.prey == t));
+    }
+    if (!weaponsFree || !engaged) return;
+    final foes = fleet(Side.vorn).where((e) => !e.fleeing && sees(Side.auria, e)).toList();
+    for (final s in own.where((s) => s.prey == null && s.cls.asm > 0)) {
+      foes.sort((a, b) => a.pos.dist(s.pos).compareTo(b.pos.dist(s.pos)));
+      if (foes.where((e) => cannotFire(s, e) == null && _inbound(e) < usual(e)).firstOrNull case final e?) {
+        open(e, own.where((s) => s.prey == null));
+      }
+    }
   }
 
   void setRadar(Ship s, bool on) => s.radarOn = on;
@@ -134,7 +267,7 @@ class Battle {
         },
       ));
     }
-    if (s.side == Side.auria) log('${s.name}: ¡${n == 1 ? 'misil' : '$n misiles'} fuera!', s.pos);
+    if (s.side == Side.auria) log('${s.name}: ${n == 1 ? 'un misil' : '$n misiles'} en el aire', s.pos);
     return true;
   }
 
@@ -218,6 +351,7 @@ class Battle {
 
   void _step(double dt) {
     time += dt;
+    if (missiles.isNotEmpty || shells.isNotEmpty) engaged = true;
     final due = _queue.where((q) => q.$1 <= time).toList();
     _queue.removeWhere((q) => q.$1 <= time);
     for (final q in due) {
@@ -238,6 +372,7 @@ class Battle {
       _defend(s, dt);
       _guns(s, dt);
     }
+    _direct(dt);
     for (final s in sites) {
       _battery(s, dt);
     }
@@ -319,6 +454,7 @@ class Battle {
         continue;
       }
       final firm = _firm(by, e);
+      if (firm && by == Side.vorn) engaged = true;
       if (firm || _heard(by, e)) {
         final isNew = !map.containsKey(e);
         final t = map.putIfAbsent(e, () => Track(e.pos)..noise = _noise());
@@ -351,30 +487,38 @@ class Battle {
 
   // ---------------------------------------------------------------- navegación
 
-  /// Siguiente punto de la ruta; se salta los que ya no hacen falta.
-  V2 _waypoint(Ship s) {
-    while (s.route.length > 1 && (s.pos.dist(s.route.first) < 90 || terrain.clear(s.pos, s.route[1]))) {
-      s.route.removeAt(0);
+  static const _arrived = 42.0;
+
+  /// Quita de la ruta los puntos que ya no hacen falta.
+  void _trim(V2 pos, List<V2> route) {
+    while (route.length > 1 && (pos.dist(route.first) < 90 || terrain.clear(pos, route[1]))) {
+      route.removeAt(0);
     }
-    return s.route.first;
+  }
+
+  /// Cuánto se aparta del rumbo para no abordar a quien tiene delante.
+  double _sheer(Ship s) {
+    var turn = 0.0;
+    for (final o in ships) {
+      if (identical(o, s) || !o.alive) continue;
+      final to = o.pos - s.pos, room = (o.cls.length + s.cls.length) * 0.95, d = to.length;
+      if (d > room || d < 1) continue;
+      final side = angleDiff(s.heading, to.angle);
+      if (side.abs() < 1.3) turn += (side >= 0 ? -1 : 1) * (1 - d / room) * 1.1;
+    }
+    return turn.clamp(-0.9, 0.9);
   }
 
   void _navigate(Ship s, double dt) {
-    var want = 0.0;
-    if (s.dest case final d?) {
-      final left = s.pos.dist(d);
-      if (left < 40) {
-        s.dest = null;
-      } else {
-        final diff = angleDiff(s.heading, (_waypoint(s) - s.pos).angle);
-        final rate = s.cls.turn * (0.35 + 0.65 * s.speed / s.cls.speed) * dt * 2;
-        s.heading += diff.clamp(-rate, rate);
-        want = s.maxSpeed * (diff.abs() > 1.2 ? 0.55 : 1) * (left / 220).clamp(0.2, 1);
-      }
+    if (s.dest case final d? when s.pos.dist(d) < _arrived) s.dest = null;
+    final V2 move;
+    if (s.dest == null) {
+      move = s.helm.step(s.cls, dt, want: 0);
+    } else {
+      _trim(s.pos, s.route);
+      move = s.helm.follow(s.pos, s.route, s.cls, dt, top: math.min(s.maxSpeed, s.pace), sheer: _sheer(s));
     }
-    final acc = s.cls.speed * 0.16 * dt;
-    s.speed += (want - s.speed).clamp(-acc, acc);
-    var p = s.pos + V2.polar(s.heading, s.speed * dt);
+    var p = s.pos + move;
     p = terrain.offshore(p, s.cls.speed * dt * 0.7);
     if (terrain.isLand(p)) {
       p = terrain.offshore(s.pos, s.cls.speed * dt);
@@ -422,7 +566,7 @@ class Battle {
     s.hull = 0;
     by?.kills++;
     _emit(EventKind.sunk, s.pos, size: s.cls.length / 100);
-    log(s.side == Side.auria ? '¡${s.name} se hunde!' : 'Hundido: ${s.cls.type.toLowerCase()} de Vorn', s.pos);
+    log(s.side == Side.auria ? 'Se hunde: ${s.name}' : 'Hundido: ${s.cls.type.toLowerCase()} de Vorn', s.pos);
   }
 
   void _hit(Unit u, double dmg, Ship? by, V2 at, {bool heavy = true}) {
@@ -450,7 +594,7 @@ class Battle {
       s.systems[sys] = math.max(0, s.systems[sys]! - (0.3 + rng.nextDouble() * 0.45));
       s.fire = math.min(1, s.fire + 0.14 + rng.nextDouble() * 0.26);
       s.flood = math.min(1, s.flood + (rng.nextDouble() < 0.5 ? 0.12 + rng.nextDouble() * 0.2 : 0));
-      if (s.side == Side.auria) log('¡Impacto en ${s.name}! Avería en ${sys.label.toLowerCase()}', s.pos);
+      if (s.side == Side.auria) log('Impacto en ${s.name}. Avería en ${sys.label.toLowerCase()}', s.pos);
     }
     _emit(EventKind.explosion, at, size: heavy ? 1.4 : 0.45);
     if (!s.alive) _sink(s, by);
@@ -466,7 +610,7 @@ class Battle {
 
     if (incoming.isNotEmpty && s.side == Side.auria && time - _alertT > 12 && _airAware(s, incoming.first.$1.pos)) {
       _alertT = time;
-      _emit(EventKind.alert, incoming.first.$1.pos, text: '¡Misiles entrantes!');
+      _emit(EventKind.alert, incoming.first.$1.pos, text: 'Misiles entrantes');
     }
 
     final pk = s.cls.samPk * s.skill * (s.trait == Trait.shield ? 1.1 : 1) * (0.5 + 0.5 * s.sys(ShipSystem.sensors));

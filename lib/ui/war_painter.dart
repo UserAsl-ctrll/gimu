@@ -33,6 +33,7 @@ class WarPainter extends CustomPainter {
     required this.fleet,
     required this.drag,
     required this.ping,
+    required this.aimed,
     required Listenable repaint,
   }) : super(repaint: repaint);
 
@@ -50,7 +51,23 @@ class WarPainter extends CustomPainter {
 
   /// Última orden: dónde y cuándo.
   final (V2, double)? Function() ping;
+
+  /// Lo que hay bajo un punto de la pantalla: una base, un grupo o nada.
+  final Object? Function(Offset) aimed;
   LabelSpace _space = LabelSpace();
+
+  // Memoria del dibujo: proas que giran poco a poco y el rastro de cada grupo.
+  final Map<Object, double> _bow = {};
+  final Map<Object, List<V2>> _past = {};
+  double _last = 0, _dt = 0;
+  (double, List<V2>)? _plan;
+
+  /// Rumbo dibujado de [k]: gira poco a poco hacia [want]. Sin rumbo nuevo, se queda como estaba.
+  double _heading(Object k, double? want) {
+    final a = _bow[k] ?? want ?? -math.pi / 2;
+    want ??= a;
+    return _bow[k] = a + angleDiff(a, want) * (1 - math.exp(-_dt * 3.2));
+  }
 
   static final _text = <(String, Color, bool), TextPainter>{};
 
@@ -86,6 +103,8 @@ class WarPainter extends CustomPainter {
   @override
   void paint(Canvas c, Size size) {
     final screen = Offset.zero & size, t = time();
+    _dt = (t - _last).clamp(0.0, 0.1).toDouble();
+    _last = t;
     _space = LabelSpace();
     c.clipRect(screen);
     if (view.zoom * dpr() > 1.3) {
@@ -102,7 +121,7 @@ class WarPainter extends CustomPainter {
     _courses(c, t);
     _convoys(c);
     // El sitio de los barcos se reserva antes de repartir los rótulos.
-    _space.block(Rect.fromCircle(center: view.toScreen(war.pos), radius: ui.lerpDouble(badge, _hull * 0.5, _near)!));
+    _space.block(Rect.fromCircle(center: view.toScreen(war.posNow), radius: ui.lerpDouble(badge, _hull * 0.5, _near)!));
     _places(c, screen);
     for (final g in war.groups) {
       _group(c, g, t);
@@ -159,12 +178,12 @@ class WarPainter extends CustomPainter {
   void _watch(Canvas c) {
     for (final b in war.bases.values) {
       if (b.owner != Owner.vorn) continue;
-      _dashedCircle(c, view.toScreen(war.dock(b.def.id)), _px(b.def.sees), _stroke(C.vorn.withValues(alpha: 0.7), 1.3));
+      _dashedCircle(c, view.toScreen(war.dock(b.def.id)), _px(b.def.sees), _stroke(C.vorn.withValues(alpha: 0.55), 1.1));
     }
-    final f = view.toScreen(war.pos);
+    final f = view.toScreen(war.posNow);
     final r = _px(war.radar ? Rule.radar : Rule.lookout);
     c.drawCircle(f, r, Paint()..color = C.foam.withValues(alpha: 0.05));
-    c.drawCircle(f, r, _stroke(C.foam.withValues(alpha: 0.75), 1.4));
+    c.drawCircle(f, r, _stroke(C.foam.withValues(alpha: 0.35), 1));
     if (war.recon case final p? when war.hours < war.reconUntil) {
       c.drawCircle(view.toScreen(p), _px(Rule.reconSees), _stroke(C.gold, 1.4));
     }
@@ -172,7 +191,7 @@ class WarPainter extends CustomPainter {
       if (g.sight case final s? when s.firm && war.hours - s.hour < 0.2) {
         _dashedCircle(
           c,
-          view.toScreen(g.pos),
+          view.toScreen(war.groupNow(g)),
           _px(war.radar ? Rule.groupSees : Rule.groupSeesSilent),
           _stroke(C.vorn.withValues(alpha: 0.55), 1.1),
         );
@@ -180,29 +199,22 @@ class WarPainter extends CustomPainter {
     }
   }
 
-  void _line(Canvas c, V2 from, List<V2> pts, Color color, double dash, double phase, double width) {
+  void _line(Canvas c, V2 from, List<V2> pts, Color color, double width) {
     if (pts.isEmpty) return;
-    final path = Path()..moveTo(view.toScreen(from).dx, view.toScreen(from).dy);
+    final a = view.toScreen(from), path = Path()..moveTo(a.dx, a.dy);
     for (final p in pts) {
       final o = view.toScreen(p);
       path.lineTo(o.dx, o.dy);
     }
-    final paint = _stroke(color, width)..strokeCap = StrokeCap.round;
-    for (final m in path.computeMetrics()) {
-      for (var d = -phase % (dash * 2); d < m.length; d += dash * 2) {
-        c.drawPath(m.extractPath(math.max(0, d), math.min(m.length, d + dash)), paint);
-      }
-    }
+    c.drawPath(path, _stroke(color, width)..strokeJoin = StrokeJoin.round);
   }
 
   void _courses(Canvas c, double t) {
     for (final v in war.convoys) {
-      if (v.owner == Owner.auria) _line(c, v.pos, v.route, C.gold, 4, 0, 1.6);
+      if (v.owner == Owner.auria) _line(c, war.convoyNow(v), v.route, C.gold.withValues(alpha: 0.7), 1.2);
     }
-    _line(c, war.pos, war.route, C.foam, 8, -t * 10, 2.4);
-    if (war.route.lastOrNull case final p?) {
-      c.drawCircle(view.toScreen(p), 6, _stroke(C.foam, 2));
-    }
+    _line(c, war.posNow, war.route, C.foam.withValues(alpha: 0.65), 1.4);
+    if (war.route.lastOrNull case final p?) c.drawCircle(view.toScreen(p), 3, Paint()..color = C.foam);
   }
 
   void _convoys(Canvas c) {
@@ -210,7 +222,7 @@ class WarPainter extends CustomPainter {
     for (final v in war.convoys) {
       final ours = v.owner == Owner.auria;
       if (!ours && !v.seen) continue;
-      final next = v.route.firstOrNull ?? v.pos, a = (next - v.pos).angle, o = view.toScreen(v.pos);
+      final next = v.route.firstOrNull ?? v.pos, a = _heading(v, (next - v.pos).angle), o = view.toScreen(war.convoyNow(v));
       final scale = ui.lerpDouble(0.62, 0.9 * view.zoom + 0.2, k)!;
       for (var i = 0; i < (k > 0.3 ? 3 : 1); i++) {
         _merchant(c, o - Offset(math.cos(a), math.sin(a)) * (i * 31.0 * scale), a, scale, ours ? C.gold : C.vorn);
@@ -240,20 +252,32 @@ class WarPainter extends CustomPainter {
   void _gesture(Canvas c, double t) {
     if (ping() case (final at, final from) when t - from < 0.7) {
       final k = (t - from) / 0.7;
-      c.drawCircle(view.toScreen(at), 8 + 26 * k, _stroke(C.foam.withValues(alpha: 1 - k), 2.4));
+      c.drawCircle(view.toScreen(at), 8 + 26 * k, _stroke(C.foam.withValues(alpha: 0.7 * (1 - k)), 1.4));
     }
     final d = drag();
     if (d == null) return;
-    final a = view.toScreen(war.pos), len = (d.to - a).distance;
+    final a = view.toScreen(war.posNow), len = (d.to - a).distance;
     if (len < 8) return;
-    final dir = (d.to - a) / len;
-    c.drawLine(a, d.to, _stroke(C.foam.withValues(alpha: 0.3), 9)..strokeCap = StrokeCap.round);
-    for (var k = (t * 26) % 14; k < len; k += 14) {
-      c.drawLine(a + dir * k, a + dir * math.min(k + 7, len), _stroke(C.foam, 2.6)..strokeCap = StrokeCap.round);
+    final to = aimed(d.to), foe = to is Group || (to is BaseState && to.owner == Owner.vorn);
+    // La derrota real, rodeando la costa, y lo que se tarda.
+    if (_plan == null || t - _plan!.$1 > 0.08) _plan = (t, war.map.sea.path(war.pos, view.toWorld(d.to)));
+    var h = 0.0, from = war.pos;
+    for (final p in _plan!.$2) {
+      h += war.km(from, p) / Rule.fleetSpeed;
+      from = p;
     }
-    c.drawCircle(d.to, 15, _stroke(C.foam, 2.6));
-    final h = war.km(war.pos, view.toWorld(d.to)) / Rule.fleetSpeed;
-    final l = label(h < 1 ? 'Menos de 1 h' : '${h.round()} h', C.foam, strong: true);
+    _line(c, war.posNow, _plan!.$2, foe ? C.vorn : C.foam, 1.8);
+    c.drawCircle(d.to, foe ? 24 : 5, _stroke(foe ? C.vorn : C.foam, 1.6));
+    final eta = h < 1 ? '${(h * 60).round()} min' : '${h.toStringAsFixed(1).replaceAll('.', ',')} h';
+    final l = label(
+      switch (to) {
+        Group() => 'Interceptar, $eta',
+        BaseState(owner: Owner.vorn) => 'Atacar ${to.def.name}, $eta',
+        _ => eta,
+      },
+      C.foam,
+      strong: true,
+    );
     l.paint(c, d.to - Offset(l.width / 2, 66)); // por encima del dedo
   }
 
@@ -305,7 +329,7 @@ class WarPainter extends CustomPainter {
     final s = g.sight;
     if (s == null || war.hours - s.hour > 14) return null;
     final live = s.firm && war.hours - s.hour < 0.2;
-    final p = view.toScreen(live ? g.pos : s.at), f = view.toScreen(war.pos), d = p - f;
+    final p = view.toScreen(live ? war.groupNow(g) : s.at), f = view.toScreen(war.posNow), d = p - f;
     final room = live ? ui.lerpDouble(badge * 2 + 6, 66 * view.zoom * 0.8, near(view.zoom))! : 0.0;
     if (d.distance >= room) return p;
     return f + (d.distance < 1 ? const Offset(0.7, 0.7) : d / d.distance) * room;
@@ -318,8 +342,8 @@ class WarPainter extends CustomPainter {
     final fade = live ? 1.0 : (1 - age / 14).clamp(0.25, 0.9), col = C.vorn.withValues(alpha: fade);
     var r = badge;
     if (live) {
-      final a = ((g.route.firstOrNull ?? g.pos) - g.pos).angle;
-      _ships(c, p, a, C.vorn, [for (final f in g.ships) shipClass(f.classId)]);
+      final next = g.route.firstOrNull, a = next == null ? null : (next - g.pos).angle;
+      _ships(c, g, war.groupNow(g), p, a, C.vorn, [for (final f in g.ships) shipClass(f.classId)]);
       r = ui.lerpDouble(badge, _hull * 0.34, _near)!;
     } else {
       r = math.max(13.0, _px(s.firm ? 6 : 11)) + math.sin(t * 3) * 1.5;
@@ -328,8 +352,8 @@ class WarPainter extends CustomPainter {
       final q = label('?', C.vorn, strong: true);
       q.paint(c, p - Offset(q.width / 2, q.height / 2));
     }
-    if (selected() == g) c.drawCircle(p, r + 7, _stroke(C.gold, 1.8));
-    if (g.known) _tag(c, label(g.name, const Color(0xFFFF9C8F)), p, r + 5);
+    if (selected() == g) c.drawCircle(p, r + 7, _stroke(C.foam.withValues(alpha: 0.6), 1.2));
+    if (g.known) _tag(c, label(g.name, const Color(0xFFE0A398)), p, r + 5);
   }
 
   void _tag(Canvas c, TextPainter l, Offset p, double r) {
@@ -343,8 +367,11 @@ class WarPainter extends CustomPainter {
   }
 
   /// Un grupo de barcos: insignia de lejos, formación con estela de cerca.
-  void _ships(Canvas c, Offset p, double a, Color color, List<ShipClass> ships) {
-    final k = _near;
+  void _ships(Canvas c, Object who, V2 now, Offset p, double? want, Color color, List<ShipClass> ships) {
+    final k = _near, a = _heading(who, want), past = _past[who] ??= [];
+    if (past.isEmpty || past.last.dist(now) > 2.5) past.add(now);
+    // Parados, la estela se deshace.
+    if (past.length > 60 || (want == null && past.length > 1)) past.removeAt(0);
     if (k < 1) {
       final dark = Paint()..color = C.navyDeep.withValues(alpha: 1 - k);
       c.drawCircle(p, badge + 1.5, dark);
@@ -359,29 +386,53 @@ class WarPainter extends CustomPainter {
     for (final (i, s) in list.take(5).indexed) {
       final len = s.length * math.max(unit, 0.16), side = i.isEven ? 1 : -1, row = (i + 1) ~/ 2;
       final at = i == 0 ? p : p + n * (side * row * _hull * 0.3) - d * (row * _hull * 0.16);
-      final w = s.beam * len / s.length;
-      // Estela.
-      c.drawPath(
-        Path()..addPolygon([at + d * len * 0.42, at - d * len * 0.95 + n * w * 0.8, at - d * len * 0.95 - n * w * 0.8], true),
-        Paint()
-          ..shader = ui.Gradient.linear(at + d * len * 0.4, at - d * len * 0.95, [
-            C.foam.withValues(alpha: 0.42 * k),
-            C.foam.withValues(alpha: 0),
-          ]),
+      final w = s.beam * len / s.length, off = at - p, knots = <Knot>[];
+      // Estela por donde ha pasado el grupo, no una cola recta.
+      var run = 0.0, from = view.toScreen(now);
+      for (final q in past.reversed) {
+        final o = view.toScreen(q);
+        run += (o - from).distance;
+        from = o;
+        final age = run / (len * 1.9);
+        if (age > 1) break;
+        if (run > len * 0.4) knots.add((o + off, w * (0.6 + age * 0.9), 0.7 * k * (1 - age) * (1 - age)));
+      }
+      final moving = knots.isNotEmpty;
+      ribbon(
+        c,
+        [
+          ...knots.reversed,
+          if (moving) ...[
+            (at - d * len * 0.35, w * 0.6, 0.65 * k),
+            (at + d * len * 0.38, w * 0.4, 0.4 * k),
+            (at + d * len * 0.49, w * 0.1, 0),
+          ],
+        ],
+        C.foam,
+        texture: img['assets/world/wake.webp'],
+        repeat: 80 / math.max(w, 1),
       );
-      final im = img[s.topImage];
-      Sprites.draw(c, im, at, a, Size(len, len * im.height / im.width), rim: color, alpha: k);
+      final sprite = img.sprite(s.topImage);
+      sprite.draw(
+        c,
+        at,
+        a,
+        Size(len, len * sprite.hull.height / sprite.hull.width),
+        shadow: sun * (w * 0.3),
+        foam: moving ? 0.8 : 0.1,
+        alpha: k,
+      );
     }
   }
 
   void _fleet(Canvas c, double t) {
-    final p = view.toScreen(war.pos), r = ui.lerpDouble(badge, _hull * 0.42, _near)!;
+    final p = view.toScreen(war.posNow), r = ui.lerpDouble(badge, _hull * 0.42, _near)!;
     if (war.radar) {
       final k = (t % 2) / 2;
-      c.drawCircle(p, r + k * 40, _stroke(C.auria.withValues(alpha: 1 - k), 2));
+      c.drawCircle(p, r + k * 40, _stroke(C.foam.withValues(alpha: 0.3 * (1 - k)), 1));
     }
     final next = war.route.firstOrNull;
-    _ships(c, p, next == null ? -math.pi / 2 : (next - war.pos).angle, C.auria, fleet());
+    _ships(c, war, war.posNow, p, next == null ? null : (next - war.pos).angle, C.auria, fleet());
     _tag(c, label('Grupo Siete', C.foam, strong: true), p, r + 5);
   }
 

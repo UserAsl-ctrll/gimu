@@ -4,7 +4,6 @@ import '../campaign/campaign.dart';
 import '../sim/battle.dart';
 import '../sim/specs.dart';
 import '../sim/units.dart';
-import '../sim/v2.dart';
 import 'ship_plate.dart';
 import 'theme.dart';
 
@@ -17,8 +16,8 @@ abstract interface class CardHost {
   void openCard();
   void closeCard();
 
-  /// Lleva los barcos elegidos a distancia de tiro de [at].
-  void approach(V2 at);
+  /// Ordena a los barcos elegidos batir [t], o lo anula si ya estaban en ello.
+  void engage(Unit t);
 }
 
 /// Ficha de la unidad seleccionada: plano, estado, órdenes e historia.

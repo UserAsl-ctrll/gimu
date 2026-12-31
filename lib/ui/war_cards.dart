@@ -335,65 +335,27 @@ class _Modal extends StatelessWidget {
 }
 
 /// Encuentro: combatir, esquivar, apresar.
-class ContactPanel extends StatelessWidget {
-  const ContactPanel({super.key, required this.contact, required this.campaign, required this.onFight, required this.answer});
+/// Mercantes de Vorn sin escolta: no hay combate, pero sí una decisión.
+class ConvoyPanel extends StatelessWidget {
+  const ConvoyPanel({super.key, required this.contact, required this.campaign, required this.answer});
   final Contact contact;
   final Campaign campaign;
-  final VoidCallback onFight;
   final void Function(VoidCallback) answer;
 
   @override
   Widget build(BuildContext context) {
-    final w = campaign.war, k = contact;
-    final (title, text) = switch (k.kind) {
-      ContactKind.group when k.escort => ('Atacan el convoy', 'Los barcos de Vorn van a por el grano. Estáis a tiempo de interponeros.'),
-      ContactKind.group when k.spotted => ('Os han encontrado', 'Vienen directos hacia vosotros. Ya no hay forma de evitarlos.'),
-      ContactKind.group => (
-        'Barcos de Vorn',
-        'Los tenéis delante y no les ha dado tiempo a reaccionar. Si atacáis, la sorpresa es vuestra.',
-      ),
-      ContactKind.convoy when k.foes.isEmpty => (
-        'Convoy de Vorn',
-        'Tres mercantes sin escolta, rumbo a ${w.bases[k.convoy!.to]!.def.name}. Las tripulaciones son civiles.',
-      ),
-      ContactKind.convoy => ('Convoy con escolta', 'Suministros para ${w.bases[k.convoy!.to]!.def.name}, protegidos por dos corbetas.'),
-      ContactKind.base => (
-        'Frente a ${k.base!.def.name}',
-        k.spotted ? 'Las baterías os esperan.' : 'Nadie ha dado la alarma. Podéis entrar por sorpresa.',
-      ),
-    };
-    final weak = [
-      for (final s in campaign.active)
-        if (s.hull < s.cls.hull * 0.5) s.name,
-    ];
     Widget b(String label, String? sub, VoidCallback f, {Color color = C.gold, bool filled = false}) => Padding(
       padding: const EdgeInsets.only(top: 8),
-      child: _go(label, sub: sub, color: color, filled: filled, onTap: f),
+      child: _go(label, sub: sub, color: color, filled: filled, onTap: () => answer(f)),
     );
     return _Modal(
-      title: title,
+      title: 'Convoy de Vorn',
       children: [
-        _body(text),
-        if (k.foes.isNotEmpty) ...[const SizedBox(height: 12), FoeList(k.foes)],
-        if (weak.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Text(
-            '${weak.join(' y ')} ${weak.length == 1 ? 'está' : 'están'} con menos de medio casco.',
-            style: T.label.copyWith(color: const Color(0xFFFF9C8F)),
-          ),
-        ],
+        _body('Tres mercantes sin escolta, rumbo a ${campaign.war.bases[contact.convoy!.to]!.def.name}. Las tripulaciones son civiles.'),
         const SizedBox(height: 10),
-        if (k.kind == ContactKind.convoy && k.foes.isEmpty) ...[
-          b(
-            'Apresarlo',
-            '+${Campaign.captured} suministros. Cuesta 2 horas y Vorn sabrá dónde estáis',
-            () => answer(campaign.captureConvoy),
-            filled: true,
-          ),
-          b('Hundirlo', 'Rápido y sin aviso. El mando lo aprueba; el pueblo, no', () => answer(campaign.sinkConvoy), color: C.vorn),
-        ] else
-          b('Entrar en combate', null, onFight, color: C.vorn, filled: true),
-        if (!k.spotted) b(k.kind == ContactKind.base ? 'Esperar fuera' : 'Dejarlos pasar', null, () => answer(w.pass)),
+        b('Apresarlo', '+${Campaign.captured} suministros. Cuesta 2 horas y Vorn sabrá dónde estáis', campaign.captureConvoy, filled: true),
+        b('Hundirlo', 'Rápido y sin aviso. El mando lo aprueba; el pueblo, no', campaign.sinkConvoy, color: C.vorn),
+        b('Dejarlo pasar', null, campaign.war.pass),
       ],
     );
   }
