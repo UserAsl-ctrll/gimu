@@ -1,7 +1,7 @@
 """Dibuja el mapa estratégico: cartel en azul, blanco y oro.
 
 Uso: python render_map.py ZONA CARPETA_DE_DATOS
-Salida: assets/theater/ZONA.webp y ZONA.vec (los mismos trazos en vectores, para acercarse)
+Salida: assets/theater/ZONA.webp y ZONA.vec.json (los mismos trazos en vectores, para acercarse)
 """
 import math
 import sys
@@ -159,7 +159,7 @@ def main(name, data):
     out = ROOT / "assets/theater"
     out.mkdir(parents=True, exist_ok=True)
     im.save(out / f"{name}.webp", quality=88, method=4)
-    tape.save(out / f"{name}.vec")
+    tape.save(out / f"{name}.vec.json")
     print(im.size, (out / f"{name}.webp").stat().st_size // 1024, "KB")
 
 

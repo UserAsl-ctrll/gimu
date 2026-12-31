@@ -74,17 +74,40 @@ class MapCamera extends ChangeNotifier {
     _goal = _inside(p, _goalZoom);
   }
 
-  /// Encuadra [points] con aire alrededor.
-  void frame(Iterable<V2> points, {double margin = 0, double? closest, bool jump = false}) {
+  /// Encuadra [points] con aire alrededor, en el hueco que dejan los mandos ([hud]).
+  ///
+  /// Si no cabe todo, manda [keep]: eso se ve siempre y el resto, hasta donde llegue la pantalla.
+  void frame(
+    Iterable<V2> points, {
+    Iterable<V2>? keep,
+    double margin = 0,
+    double? closest,
+    EdgeInsets hud = EdgeInsets.zero,
+    bool jump = false,
+  }) {
     if (points.isEmpty) return;
+    final free = hud.deflateSize(screen);
+    final (a, b) = _box(points);
+    final z = math.min(free.width / (b.x - a.x + margin * 2), free.height / (b.y - a.y + margin * 2));
+    final k = _fit(math.min(z, closest ?? maxZoom));
+    var to = (a + b) * 0.5;
+    if (keep != null && keep.isNotEmpty) {
+      final (c, d) = _box(keep);
+      double axis(double v, double lo, double hi, double half) =>
+          hi - half > lo + half ? (lo + hi) / 2 : v.clamp(hi - half, lo + half).toDouble();
+      to = V2(axis(to.x, c.x, d.x, free.width / 2 / k - 44 / k), axis(to.y, c.y, d.y, free.height / 2 / k - 44 / k));
+    }
+    to = to - V2(hud.left - hud.right, hud.top - hud.bottom) * (0.5 / k);
+    jump ? look(to, zoom: k) : glide(to, zoom: k);
+  }
+
+  static (V2, V2) _box(Iterable<V2> points) {
     var a = points.first, b = a;
     for (final p in points) {
       a = V2(math.min(a.x, p.x), math.min(a.y, p.y));
       b = V2(math.max(b.x, p.x), math.max(b.y, p.y));
     }
-    final z = math.min(screen.width / (b.x - a.x + margin * 2), screen.height / (b.y - a.y + margin * 2));
-    final to = (a + b) * 0.5, k = math.min(z, closest ?? maxZoom);
-    jump ? look(to, zoom: k) : glide(to, zoom: k);
+    return (a, b);
   }
 
   void stop() {

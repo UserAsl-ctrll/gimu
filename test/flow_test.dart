@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gimu/campaign/bases.dart';
@@ -12,6 +14,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Recorre la campaña completa por la interfaz. También caza desbordes de diseño.
 void main() {
+  test('todo lo que descarga el juego lo entrega cualquier servidor web', () {
+    // Un visor que no conoce una extensión puede negarse a servirla, y el juego no pasa de la carga.
+    final files = Directory('assets').listSync(recursive: true).whereType<File>().map((f) => f.path);
+    expect(files.where((f) => !RegExp(r'\.(webp|json|ttf|txt)$').hasMatch(f)), isEmpty);
+  });
+
   // Con la tipografía real; la de pruebas es mucho más ancha.
   setUpAll(() async {
     for (final (family, files) in [

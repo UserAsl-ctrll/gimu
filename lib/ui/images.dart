@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../sim/specs.dart';
@@ -17,6 +19,8 @@ class GameImages {
   final ui.Image puff;
 
   ui.Image operator [](String path) => _map[path]!;
+
+  bool has(String path) => _map.containsKey(path);
 
   /// Barco o aeronave vistos desde arriba.
   Sprite sprite(String path) => _sprites[path]!;
@@ -60,11 +64,19 @@ class GameImages {
 
   final Map<String, VectorArt> _art = {};
 
-  /// El mismo dibujo que la imagen [path], en vectores, para verlo de cerca.
-  VectorArt art(String path) => _art[path]!;
+  /// El mismo dibujo que la imagen [path], en vectores, para verlo de cerca. Nulo si no llegó: vale con la imagen.
+  VectorArt? art(String path) => _art[path];
 
-  Future<void> loadArt(String path, {ui.Color? background}) async =>
-      _art[path] ??= VectorArt(await rootBundle.load(path.replaceFirst('.webp', '.vec')), background: background);
+  /// Es un lujo, no un requisito: si falla, se avisa en la consola y el juego sigue con la imagen.
+  Future<void> loadArt(String path, {ui.Color? background}) async {
+    if (_art[path] != null) return;
+    try {
+      final text = await rootBundle.loadString(path.replaceFirst('.webp', '.vec.json'), cache: false);
+      _art[path] = VectorArt(ByteData.sublistView(base64Decode(jsonDecode(text))), background: background);
+    } catch (e) {
+      debugPrint('Sin detalle de cerca para $path: $e');
+    }
+  }
 
   String? _ground;
 

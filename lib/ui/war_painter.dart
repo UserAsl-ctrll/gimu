@@ -107,12 +107,13 @@ class WarPainter extends CustomPainter {
     _last = t;
     _space = LabelSpace();
     c.clipRect(screen);
-    if (view.zoom * dpr() > 1.3) {
+    final art = img.art(war.map.image);
+    if (art != null && view.zoom * dpr() > 1.3) {
       c.save();
       c.scale(view.zoom);
       final v = view.visible;
       c.translate(-v.left, -v.top);
-      img.art(war.map.image).paint(c, v, fine: view.zoom > 1.1);
+      art.paint(c, v, fine: view.zoom > 1.1);
       c.restore();
     }
     _water(c, screen, t);

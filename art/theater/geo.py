@@ -1,4 +1,5 @@
 """Datos geográficos de una zona proyectados a píxeles, y su versión esquemática."""
+import base64
 import json
 import math
 import struct
@@ -240,7 +241,8 @@ class Tape:
                 rings = [np.vstack(rings)]
             out.append(struct.pack("<BHHB", kind, color, width, len(rings)))
             out += [struct.pack("<H", len(r)) + r.tobytes() for r in rings]
-        path.write_bytes(b"".join(out))
+        # En texto: hay servidores web que se niegan a entregar extensiones binarias que no conocen.
+        path.write_text(json.dumps(base64.b64encode(b"".join(out)).decode()))
 
 
 class Pen(ImageDraw.ImageDraw):

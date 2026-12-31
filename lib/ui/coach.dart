@@ -8,7 +8,7 @@ import 'theme.dart';
 
 /// Un paso del tutorial: se supera haciendo lo que pide.
 class CoachStep {
-  CoachStep(this.text, {this.done, this.target, this.drag, this.show, this.clock = false});
+  CoachStep(this.text, {this.done, this.target, this.drag, this.show});
   final String text;
 
   /// Nulo: se pasa con «Entendido».
@@ -22,9 +22,6 @@ class CoachStep {
 
   /// Al empezar el paso: lleva la cámara a donde haga falta.
   final VoidCallback? show;
-
-  /// Si el tiempo corre durante este paso.
-  final bool clock;
 }
 
 /// Tutorial jugando: enseña una cosa cada vez y espera a que se haga.

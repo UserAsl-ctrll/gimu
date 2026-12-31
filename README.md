@@ -71,7 +71,7 @@ python art/theater/cities.py ormuz DATOS         # ciudades y puertos en miniatu
 python art/theater/export.py ormuz DATOS         # mar navegable y objetivos; siempre el último
 ```
 
-Cada dibujo sale dos veces: una imagen (`.webp`) para verlo de lejos y sus vectores (`.vec`) para verlo nítido de cerca.
+Cada dibujo sale dos veces: una imagen (`.webp`) para verlo de lejos y sus vectores (`.vec.json`) para verlo nítido de cerca.
 
 La misma miniatura es la ciudad del mapa, la foto de su ficha y el terreno del combate.
 

@@ -119,11 +119,11 @@ class BattlePainter extends CustomPainter {
     canvas.scale(z);
     canvas.translate(-cam.center.x, -cam.center.y);
     _wakes(canvas);
-    if (battle.ground case final g?) {
-      final im = img[g], k = im.width / battle.size.x, v = cam.visible;
-      if (z * dpr > k * 2.2) {
+    if (battle.ground case final g? when img.has(g)) {
+      final im = img[g], art = img.art(g), k = im.width / battle.size.x, v = cam.visible;
+      if (art != null && z * dpr > k * 2.2) {
         canvas.scale(1 / k);
-        img.art(g).paint(canvas, Rect.fromLTRB(v.left * k, v.top * k, v.right * k, v.bottom * k));
+        art.paint(canvas, Rect.fromLTRB(v.left * k, v.top * k, v.right * k, v.bottom * k));
       } else {
         canvas.drawImageRect(
           im,

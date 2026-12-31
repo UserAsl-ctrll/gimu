@@ -166,6 +166,34 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('el combate abre con toda la flota a la vista, venga de donde venga', (t) async {
+    phone(t);
+    final images = (await t.runAsync(() => GameImages.load((_) {})))!;
+    for (final (i, way) in const [V2(60, 0), V2(-60, 0), V2(0, 60), V2(0, -60)].indexed) {
+      final c = Campaign(theater)..done.add(0);
+      final g = c.war.groups.first, k = Contact(ContactKind.group, group: g, foes: [...g.ships]);
+      c.war
+        ..pos = g.pos + way
+        ..contact = k;
+      final b = c.startBattle(k, seed: i);
+      // A propósito sin cargar el terreno: si la descarga falla, se combate igual.
+      await t.pumpWidget(
+        MaterialApp(
+          home: BattleScreen(key: ValueKey(i), campaign: c, battle: b, brief: c.briefOf(k), images: images, onEnd: (_) {}),
+        ),
+      );
+      final s = t.state<BattleScreenState>(find.byType(BattleScreen));
+      for (var n = 0; n < 60; n++) {
+        await t.pump(const Duration(milliseconds: 100));
+        if (n < 15) continue; // la cámara aún se está abriendo
+        for (final x in b.fleet(Side.auria)) {
+          expect(const Rect.fromLTRB(0, 0, 390, 780).contains(s.cam.toScreen(x.pos)), isTrue, reason: '${x.name}, entrada $i, ${n / 10} s');
+        }
+      }
+    }
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('el tutorial del combate se completa con los dedos', (t) async {
     phone(t);
     final images = (await t.runAsync(() => GameImages.load((_) {})))!;
@@ -205,7 +233,7 @@ void main() {
       await t.tap(find.text('Radar'));
       await until(() => step(3));
     }
-    expect(s.speed, 0, reason: 'se para al encontrar al enemigo');
+    expect(s.speed, 1, reason: 'el combate no se para para dar lecciones');
     final foe = b.tracks[Side.auria]!.keys.firstWhere((u) => u.alive);
     s.cam.look(b.tracks[Side.auria]![foe]!.pos);
     await t.pump();

@@ -2,7 +2,7 @@
 
 Uso: python cities.py ZONA CARPETA_DE_DATOS [región ...]
 Salida: assets/theater/regions/REGIÓN.webp (campo de batalla) y REGIÓN_card.webp (mapa y ficha), con el mar transparente.
-REGIÓN.vec son los mismos trazos del campo de batalla en vectores, para acercarse sin que se emborrone.
+REGIÓN.vec.json son los mismos trazos del campo de batalla en vectores, para acercarse sin que se emborrone.
 """
 import math
 import sys
@@ -530,7 +530,7 @@ def build(name, rid, data):
     out = ROOT / "assets/theater/regions"
     out.mkdir(parents=True, exist_ok=True)
     im.save(out / f"{rid}.webp", quality=84, method=4)
-    Pen.tape.save(out / f"{rid}.vec")
+    Pen.tape.save(out / f"{rid}.vec.json")
     Pen.tape = None
     if c.r["city"] and c.r["port"]:
         card(im, len(rid), c).save(out / f"{rid}_card.webp", quality=86, method=4)

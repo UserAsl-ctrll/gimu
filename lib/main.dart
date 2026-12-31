@@ -63,7 +63,8 @@ class _GameFlowState extends State<GameFlow> {
   GameImages? _images;
   double _progress = 0;
   Campaign? _saved;
-  late final Theater _map;
+  String? _failed;
+  late Theater _map;
   late Campaign _c;
   _Stage _stage = _Stage.title;
   Report? _report;
@@ -81,17 +82,24 @@ class _GameFlowState extends State<GameFlow> {
   }
 
   Future<void> _load() async {
-    _map = Theater(jsonDecode(await rootBundle.loadString(Theater.asset)));
-    final saved = await SaveStore.load(_map);
-    final images = await GameImages.load((p) {
-      if (mounted) setState(() => _progress = p);
-    });
-    await images.loadArt(_map.image, background: C.navy);
-    if (!mounted) return;
-    setState(() {
-      _saved = saved;
-      _images = images;
-    });
+    setState(() => _failed = null);
+    try {
+      final map = Theater(jsonDecode(await rootBundle.loadString(Theater.asset))), saved = await SaveStore.load(map);
+      final images = await GameImages.load((p) {
+        if (mounted) setState(() => _progress = p);
+      });
+      await images.loadArt(map.image, background: C.navy);
+      if (!mounted) return;
+      setState(() {
+        _map = map;
+        _saved = saved;
+        _images = images;
+      });
+    } catch (e) {
+      // Nunca una pantalla de carga muda: se dice y se puede reintentar.
+      debugPrint('Carga: $e');
+      if (mounted) setState(() => _failed = 'No se han podido descargar los datos del juego. Revisa la conexión.');
+    }
   }
 
   void _go(_Stage s) {
@@ -111,7 +119,11 @@ class _GameFlowState extends State<GameFlow> {
     _beforeFight = _c.encode();
     final b = _c.startBattle(k);
     // El terreno se carga mientras la cámara baja sobre las flotas.
-    await (_images!.loadGround(b.ground!), Future<void>.delayed(const Duration(milliseconds: 900))).wait;
+    try {
+      await (_images!.loadGround(b.ground!), Future<void>.delayed(const Duration(milliseconds: 900))).wait;
+    } catch (e) {
+      debugPrint('Terreno: $e'); // sin la costa dibujada se puede combatir igual
+    }
     if (!mounted) return;
     _battle = b;
     _go(_Stage.battle);
@@ -142,6 +154,16 @@ class _GameFlowState extends State<GameFlow> {
                 Text('GIMU', style: T.title.copyWith(fontSize: 64, color: C.foam)),
                 const SizedBox(height: 12),
                 Bar(_progress, color: C.foam, track: C.line),
+                if (_failed case final f?) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    f,
+                    textAlign: TextAlign.center,
+                    style: T.body.copyWith(color: C.foam),
+                  ),
+                  const SizedBox(height: 12),
+                  Btn('Reintentar', filled: true, onTap: _load),
+                ],
               ],
             ),
           ),

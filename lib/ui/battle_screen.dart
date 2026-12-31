@@ -199,7 +199,6 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
         'Sin contactos. Toca un barco y enciende su radar: verás más lejos, pero os oirán.',
         done: () => foe() != null,
         target: () => own.any((s) => s.radarOn) ? null : spot(escort.pos),
-        clock: true,
       ),
       CoachStep(
         'Contacto. Tócalo, o toca su flecha en el borde de la pantalla.',
@@ -218,12 +217,8 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
         'Pulsa Atacar: los barcos se ponen a tiro y disparan a la vez para saturar su defensa.',
         done: () => escort.asm + own.fold(0, (a, s) => a + s.asm) < fired || battle.flights.any((f) => f.task == FlightTask.strike),
         target: () => rectOf(_fire, _field),
-        clock: true,
       ),
-      CoachStep(
-        'Con fuego libre, la escolta responde sola una vez empezado el combate. Puedes pausar y dar órdenes en cualquier momento.',
-        clock: true,
-      ),
+      CoachStep('Con fuego libre, la escolta responde sola una vez empezado el combate. Puedes pausar y dar órdenes en cualquier momento.'),
     ]);
   }
 
@@ -233,14 +228,12 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
     _lesson();
   }
 
-  /// Ajusta el reloj al paso en curso, o termina el tutorial.
+  /// Al terminar el tutorial, no vuelve a salir.
   void _lesson() {
-    final step = _coach?.step;
-    if (step == null) {
+    if (_coach?.step == null) {
       _coach = null;
       campaign.flags.add(taught);
     }
-    speed = step?.clock ?? true ? 1 : 0;
   }
 
   // --------------------------------------------------------------------- entrada
@@ -331,7 +324,9 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
 
   /// Alterna entre la flota de cerca y todo lo que se sabe del enemigo.
   void _overview({bool first = false}) {
-    final own = [for (final s in battle.fleet(Side.auria)) s.pos];
+    final own = [
+      for (final s in battle.fleet(Side.auria)) ...[s.pos, if (first) ?s.dest],
+    ];
     final foes = [
       for (final u in battle.tracks[Side.auria]!.keys)
         if (u.alive) ?_seenAt(u),
@@ -346,6 +341,8 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
                 if (s.alive && !first) s.pos,
             ]
           : own,
+      keep: own,
+      hud: _hud,
       margin: all ? 700 : 260,
       closest: 0.6,
     );
@@ -454,7 +451,7 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
               child: CustomPaint(painter: CoachPainter(_coach!, () => sel.now, repaint: _frame)),
             ),
           Align(
-            alignment: const Alignment(0, -0.6),
+            alignment: Alignment(0, _coach == null ? -0.6 : -0.3),
             child: TitleCard(widget.brief.title, text: _coach == null ? widget.brief.orders : null),
           ),
           SafeArea(bottom: !_narrow || sel.inspected == null, child: _controls()),
