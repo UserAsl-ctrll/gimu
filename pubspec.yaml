@@ -24,6 +24,7 @@ flutter:
   assets:
     - assets/ships/
     - assets/world/
+    - assets/theater/
   fonts:
     - family: Barlow
       fonts:

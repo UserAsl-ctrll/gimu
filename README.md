@@ -34,8 +34,24 @@ tool/build_web.sh                         # web autocontenida en build/play
 
 Arte (Python 3.13): `pip install bpy==5.2.6 pillow numpy scipy`, y después `python art/render.py [barco]` o `python art/world.py [isla]`. Con `--draft` sale un borrador en segundos.
 
+## Mapa estratégico
+
+Carta de una zona real (`assets/theater/`), con relieve, costa y calles auténticos. Para generarla, con las dependencias del arte más `pyarrow` y `shapely`:
+
+```bash
+python art/theater/fetch.py ormuz DATOS        # descarga los datos (unos 150 MB)
+python art/theater/render_map.py ormuz DATOS   # dibuja la carta (--draft para un borrador)
+python art/theater/export.py ormuz DATOS       # lugares y rutas; falla si una ruta toca tierra
+flutter run -t tool/demo_map.dart              # verla
+```
+
+`export.py` va siempre después de `render_map.py`. Las rutas son aproximadas y no sirven para navegar.
+
+Datos: © colaboradores de OpenStreetMap, vía Overture Maps (ODbL), y Mapzen Terrain Tiles. La atribución debe seguir visible en el mapa.
+
 ## Añadir contenido
 
+- **Una zona del mapa:** una entrada en `art/theater/zones.py` y los tres pasos de arriba.
 - **Un barco:** función en `art/ships.py`, ficha en `lib/sim/specs.dart`.
 - **Una operación:** mapa y enemigos en `lib/sim/scenario.dart`, escena y decisión en `lib/campaign/story.dart`. Después, `flutter test` dice si se puede ganar y cuánto castiga.
 
