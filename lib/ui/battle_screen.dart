@@ -17,6 +17,7 @@ import 'hud.dart';
 import 'images.dart';
 import 'map_view.dart';
 import 'quick_card.dart';
+import 'sprites.dart';
 import 'theme.dart';
 import 'unit_card.dart';
 
@@ -615,16 +616,18 @@ class BattleScreenState extends State<BattleScreen> with SingleTickerProviderSta
               style: T.strong.copyWith(color: on ? C.navyDeep : C.foam),
             ),
           ),
-          if (s.fire > 0.05) const Icon(Icons.local_fire_department, size: 16, color: C.alert),
+          if (s.alive && s.fire > 0.05) const Icon(Icons.local_fire_department, size: 16, color: C.alert),
           if (s.radarOn) Icon(Icons.radar, size: 15, color: on ? C.navyDeep : C.ally),
         ],
       ),
       const SizedBox(height: 3),
-      Image.asset(s.cls.topImage, height: 16, fit: BoxFit.contain, alignment: Alignment.centerLeft),
+      if (on) _plan(s) else ColorFiltered(colorFilter: Sprites.lit, child: _plan(s)),
       const SizedBox(height: 4),
       Bar(s.health, color: healthColor(s.health), height: 4, track: const Color(0x55000000)),
     ],
   );
+
+  Widget _plan(Ship s) => Image.asset(s.cls.topImage, height: 16, fit: BoxFit.contain, alignment: Alignment.centerLeft);
 
   Widget _chip({required bool on, required Widget child, VoidCallback? tap}) => Opacity(
     opacity: tap == null ? 0.4 : 1,

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 
 import '../sim/specs.dart';
+import 'sprites.dart';
 import 'vector_art.dart';
 
 /// Imágenes decodificadas para el lienzo táctico.
@@ -77,7 +78,8 @@ class GameImages {
     await Future.wait([
       for (final p in paths)
         () async {
-          map[p] = await decode(p);
+          final im = await decode(p);
+          map[p] = p.endsWith('_top.webp') ? await Sprites.light(im) : im;
           progress(map.length / paths.length);
         }(),
     ]);

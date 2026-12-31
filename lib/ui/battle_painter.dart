@@ -11,6 +11,7 @@ import 'fx.dart';
 import 'glyphs.dart';
 import 'images.dart';
 import 'map_view.dart';
+import 'sprites.dart';
 import 'theme.dart';
 
 /// Lo que el jugador tiene seleccionado y ve en pantalla.
@@ -120,20 +121,15 @@ class BattlePainter extends CustomPainter {
     fx.sinking.forEach((s, t) {
       if (t >= Fx.sinkTime) return;
       final k = 1 - t / Fx.sinkTime, len = shownLength(s, cam.zoom) / s.cls.length * (0.86 + 0.14 * k);
-      final im = img[s.cls.topImage], o = cam.toScreen(s.pos);
-      canvas.save();
-      canvas.translate(o.dx, o.dy);
-      canvas.rotate(s.heading + (1 - k) * 0.25);
-      canvas.drawImageRect(
-        im,
-        Rect.fromLTWH(0, 0, im.width.toDouble(), im.height.toDouble()),
-        Rect.fromCenter(center: Offset.zero, width: s.cls.imageLength * len, height: s.cls.imageBeam * len),
-        Paint()
-          ..filterQuality = FilterQuality.medium
-          ..color = Color.fromRGBO(255, 255, 255, k)
-          ..colorFilter = ColorFilter.mode(C.sea.withValues(alpha: 0.75 * (1 - k)), BlendMode.srcATop),
+      Sprites.draw(
+        canvas,
+        img[s.cls.topImage],
+        cam.toScreen(s.pos),
+        s.heading + (1 - k) * 0.25,
+        Size(s.cls.imageLength * len, s.cls.imageBeam * len),
+        alpha: k,
+        tint: ColorFilter.mode(C.sea.withValues(alpha: 0.75 * (1 - k)), BlendMode.srcATop),
       );
-      canvas.restore();
     });
     _shells(canvas);
     _particles(canvas, fx.smoke, BlendMode.srcOver, 0.5);
@@ -168,12 +164,12 @@ class BattlePainter extends CustomPainter {
     // A poco zoom el oleaje se agranda: evita el moaré y conserva textura.
     final k = math.max(1.0, 0.42 / cam.zoom);
     layer('assets/world/sea.webp', 520 * k, t * 3, t * 1.5, 1);
-    layer('assets/world/glint.webp', 370 * k, -t * 4, t * 3.4, 0.75);
+    layer('assets/world/glint.webp', 370 * k, -t * 4, t * 3.4, 0.45);
     // De cerca aparece el oleaje menudo: el agua no se emborrona.
     final near = smooth(0.7, 1.5, cam.zoom);
     if (near > 0) {
       layer('assets/world/sea.webp', 120, t * 1.6, t * 0.8, near);
-      layer('assets/world/glint.webp', 86, -t * 2, t * 1.7, near * 0.7);
+      layer('assets/world/glint.webp', 86, -t * 2, t * 1.7, near * 0.3);
     }
     canvas.drawRect(
       Offset.zero & size,
@@ -275,33 +271,6 @@ class BattlePainter extends CustomPainter {
 
   // ------------------------------------------------------------------ unidades
 
-  void _sprite3(Canvas canvas, ui.Image im, Offset at, double heading, double w, double h, {double shadow = 0}) {
-    canvas.save();
-    if (shadow > 0) {
-      canvas.save();
-      canvas.translate(at.dx + shadow, at.dy + shadow * 1.2);
-      canvas.rotate(heading);
-      canvas.drawImageRect(
-        im,
-        Rect.fromLTWH(0, 0, im.width.toDouble(), im.height.toDouble()),
-        Rect.fromCenter(center: Offset.zero, width: w, height: h),
-        Paint()
-          ..filterQuality = FilterQuality.medium
-          ..colorFilter = const ColorFilter.mode(Color(0x66030D13), BlendMode.srcIn),
-      );
-      canvas.restore();
-    }
-    canvas.translate(at.dx, at.dy);
-    canvas.rotate(heading);
-    canvas.drawImageRect(
-      im,
-      Rect.fromLTWH(0, 0, im.width.toDouble(), im.height.toDouble()),
-      Rect.fromCenter(center: Offset.zero, width: w, height: h),
-      _sprite,
-    );
-    canvas.restore();
-  }
-
   void _ship(Canvas canvas, Ship s) {
     final o = cam.toScreen(s.pos), own = s.side == Side.auria;
     final len = shownLength(s, cam.zoom), k = len / s.cls.length;
@@ -319,37 +288,48 @@ class BattlePainter extends CustomPainter {
       canvas.restore();
     }
     if (near > 0) {
-      if (near < 1) canvas.saveLayer(Rect.fromCircle(center: o, radius: len), Paint()..color = Color.fromRGBO(0, 0, 0, near));
-      _sprite3(canvas, img[s.cls.topImage], o, s.heading, s.cls.imageLength * k, s.cls.imageBeam * k, shadow: 4 * k);
-      if (near < 1) canvas.restore();
+      Sprites.draw(
+        canvas,
+        img[s.cls.topImage],
+        o,
+        s.heading,
+        Size(s.cls.imageLength * k, s.cls.imageBeam * k),
+        rim: own ? C.ally : C.alert,
+        shadow: 4 * k,
+        alpha: near,
+      );
     }
     Glyphs.draw(canvas, s.cls.jets > 0 ? Glyphs.carrier : Glyphs.ship, o, s.heading, len, own ? C.ally : C.alert, alpha: 1 - near);
     if (s.decoyT > 0) _dashed(canvas, o, 60 * cam.zoom + 14, C.foam.withValues(alpha: 0.6));
   }
+
+  /// Tamaño del icono de una aeronave: de lejos nunca es menor.
+  static const airIcon = 21.0;
 
   void _flights(Canvas canvas) {
     for (final f in battle.flights) {
       final o = cam.toScreen(f.pos), c = f.side == Side.auria ? C.ally : C.alert;
       final im = img[f.isHeli ? 'assets/ships/heli_top.webp' : 'assets/ships/jet_top.webp'];
       // Vuelan alto: se ven algo mayores que en cubierta.
-      final real = 18 * cam.zoom * 1.5, w = math.max(real, 15.0), near = detail(real, 15);
+      final real = 18 * cam.zoom * 2.4, w = math.max(real, airIcon), near = detail(real, airIcon);
       if (near > 0) {
-        if (near < 1) canvas.saveLayer(Rect.fromCircle(center: o, radius: w * 4), Paint()..color = Color.fromRGBO(0, 0, 0, near));
         for (var i = 0; i < f.count; i++) {
           final off = V2.polar(f.heading + math.pi * 0.72, i * w * 1.05);
           final at = o + Offset(off.x, off.y);
-          _sprite3(canvas, im, at, f.heading, w, w * 14 / 18, shadow: w * 0.35);
-          if (f.isHeli) {
-            final a = battle.time * 26;
-            for (var b = 0; b < 2; b++) {
-              final d = Offset(math.cos(a + b * math.pi / 2), math.sin(a + b * math.pi / 2)) * (w * 0.42);
-              canvas.drawLine(at - d, at + d, _stroke(const Color(0xAA15191B), math.max(1.3, w * 0.025)));
-            }
-          }
+          Sprites.draw(canvas, im, at, f.heading, Size(w, w * 14 / 18), rim: c, shadow: w * 0.3, alpha: near);
         }
-        if (near < 1) canvas.restore();
       }
       Glyphs.draw(canvas, f.isHeli ? Glyphs.heli : Glyphs.jet, o, f.heading, w, c, alpha: 1 - near);
+      if (f.isHeli) {
+        // El rotor, claro: es lo que distingue a un helicóptero a cualquier distancia.
+        final a = battle.time * 26, r = w * 0.46;
+        canvas.drawCircle(o, r, Paint()..color = C.foam.withValues(alpha: 0.2));
+        canvas.drawCircle(o, r, _stroke(C.foam.withValues(alpha: 0.6), 1.2));
+        for (var b = 0; b < 2; b++) {
+          final d = Offset.fromDirection(a + b * math.pi / 2, r);
+          canvas.drawLine(o - d, o + d, _stroke(C.foam.withValues(alpha: 0.9), math.max(1.5, w * 0.03)));
+        }
+      }
     }
   }
 
@@ -498,6 +478,10 @@ class BattlePainter extends CustomPainter {
     for (final s in seen) {
       final h = reach(s), w = math.max(shownLength(s, cam.zoom) * 0.5 * math.cos(s.heading).abs(), 6.0);
       _space.block(Rect.fromCenter(center: spots[s]!, width: w * 1.6, height: h * 1.6));
+    }
+    for (final f in battle.flights) {
+      final r = math.max(18 * cam.zoom * 2.4, airIcon) * 0.5, own = f.side == Side.auria;
+      _name(canvas, f.isHeli ? 'Helicóptero' : 'Cazas', cam.toScreen(f.pos), r + 2, own ? C.ally : C.alert);
     }
     // Primero lo elegido: si falta sitio, sobra lo demás.
     seen.sort((a, b) => (sel.inspected == b ? 1 : 0) - (sel.inspected == a ? 1 : 0));

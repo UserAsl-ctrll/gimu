@@ -11,6 +11,7 @@ import '../sim/v2.dart';
 import 'glyphs.dart';
 import 'images.dart';
 import 'map_view.dart';
+import 'sprites.dart';
 import 'theme.dart';
 
 Color ownerColor(Owner o) => switch (o) {
@@ -359,7 +360,7 @@ class WarPainter extends CustomPainter {
       final len = s.length * math.max(unit, 0.16), side = i.isEven ? 1 : -1, row = (i + 1) ~/ 2;
       final at = i == 0 ? p : p + n * (side * row * _hull * 0.3) - d * (row * _hull * 0.16);
       final w = s.beam * len / s.length;
-      // Estela y espuma: despegan el casco gris del azul del mapa.
+      // Estela.
       c.drawPath(
         Path()..addPolygon([at + d * len * 0.42, at - d * len * 0.95 + n * w * 0.8, at - d * len * 0.95 - n * w * 0.8], true),
         Paint()
@@ -368,31 +369,9 @@ class WarPainter extends CustomPainter {
             C.foam.withValues(alpha: 0),
           ]),
       );
-      c.drawLine(
-        at - d * len * 0.4,
-        at + d * len * 0.4,
-        _stroke(Color.lerp(color, C.foam, 0.45)!.withValues(alpha: 0.5 * k), w * 1.9)
-          ..strokeCap = StrokeCap.round
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, w * 0.35),
-      );
-      _sprite(c, s.topImage, at, a, len, k);
+      final im = img[s.topImage];
+      Sprites.draw(c, im, at, a, Size(len, len * im.height / im.width), rim: color, alpha: k);
     }
-  }
-
-  void _sprite(Canvas c, String path, Offset at, double angle, double len, double alpha) {
-    final i = img[path];
-    c.save();
-    c.translate(at.dx, at.dy);
-    c.rotate(angle);
-    c.drawImageRect(
-      i,
-      Rect.fromLTWH(0, 0, i.width.toDouble(), i.height.toDouble()),
-      Rect.fromCenter(center: Offset.zero, width: len, height: len * i.height / i.width),
-      Paint()
-        ..filterQuality = FilterQuality.medium
-        ..color = Color.fromRGBO(255, 255, 255, alpha),
-    );
-    c.restore();
   }
 
   void _fleet(Canvas c, double t) {

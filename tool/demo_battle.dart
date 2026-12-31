@@ -1,5 +1,5 @@
 // Combate ya empezado, para revisar el aspecto: flutter run -t tool/demo_battle.dart
-// ?at=dubai cambia de base; ?zoom=2 fija el encuadre; ?card abre una ficha; ?jet sigue a un caza; ?first enseña el tutorial.
+// ?at=dubai cambia de base; ?zoom=2 fija el encuadre; ?card abre una ficha; ?jet mira la última aeronave, con ?heli un helicóptero; ?first enseña el tutorial.
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -51,11 +51,12 @@ Future<void> main() async {
       ..systems[ShipSystem.weapons] = 0.3;
     foes[0].pos = battle.terrain.nearestSea(near + const V2(1500, -700));
     b.launch(own[0], FlightTask.patrol, near + const V2(700, -500));
+    if (Uri.base.queryParameters['heli'] != null) b.launch(own[2], FlightTask.scout, near + const V2(900, 500));
     b.advance(4);
     b.fireTogether(foes[0], {own[1]: 6, own[2]: 4});
     final zoom = Uri.base.queryParameters['zoom'];
     s.cam.look(near + const V2(300, -300), zoom: zoom == null ? 0.3 : double.parse(zoom));
-    if (Uri.base.queryParameters['jet'] != null) s.cam.look(b.flights.first.pos, zoom: s.cam.zoom);
+    if (Uri.base.queryParameters['jet'] != null) s.cam.look(b.flights.last.pos, zoom: s.cam.zoom);
     if (Uri.base.queryParameters['card'] != null) s.sel.inspected = own[2];
   });
 }
